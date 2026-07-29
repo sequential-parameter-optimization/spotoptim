@@ -22,6 +22,13 @@ dependencies = [
     "dill>=0.4.1",
 ]
 
+# These ship in the PyPI metadata, so a correction only reaches users from the
+# next release forward; already-published versions keep the dead GitHub URLs.
+[project.urls]
+Documentation = "https://advm1.gm.fh-koeln.de/~bartz/spotoptim/"
+Repository = "https://gitlab.git.nrw/thk-f10/spotsevenlab/spotoptim"
+Changelog = "https://gitlab.git.nrw/thk-f10/spotsevenlab/spotoptim/-/blob/main/CHANGELOG.md"
+
 # Default-installed dev tooling (plain `uv sync`). The canonical dev command
 # is `uv sync --extra dev`, whose `dev` extra additionally pulls the runtime
 # extras (`spotoptim[all]`) and `spotdesirability` needed to run the full
@@ -118,12 +125,6 @@ explicit = true
 
 [tool.uv.sources]
 torch = { index = "pytorch-cpu" }
-
-[tool.hatch.build.targets.wheel]
-packages = ["src/spotoptim"]
-
-[tool.hatch.build]
-include = ["src/spotoptim/datasets/*.csv"]
 
 # ── Tooling baseline (roadmap #6): converge on the spot* standard ────────────
 # Ruff replaces the removed legacy .flake8. Line length matches black; CI runs
