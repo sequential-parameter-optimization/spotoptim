@@ -24,9 +24,33 @@ make ship VERSION=3.4.0         # tag -> GitLab -> PyPI -> docs
 * Quarto CLI — `1.9.38`, the version recorded in the `Makefile` (`make doc`
   warns on a mismatch)
 * An ssh key for `bartz@advm1.gm.fh-koeln.de` (documentation host)
-* A PyPI API token in `~/.pypirc`. The project previously published through a
-  GitHub Trusted Publisher (OIDC); that path died with the workflows, so uploads
-  now authenticate with a token.
+* A PyPI API token in `~/.pypirc`, in a section named after the index-server
+  alias — `[spotoptim]` — because that file holds one **project-scoped** token per
+  project and twine's default `[pypi]` section does not exist here. The Makefile
+  sets `TWINE_REPOSITORY = spotoptim` so the right one is picked automatically; get
+  this wrong and twine stops mid-`ship` on an interactive token prompt.
+
+  ```ini
+  [distutils]
+  index-servers =
+      ...
+      spotoptim
+
+  [spotoptim]
+  repository = https://upload.pypi.org/legacy/
+  username = __token__
+  password = pypi-<project-scoped token>
+  ```
+
+  `make publish` checks the section exists before it uploads anything. It also
+  refuses when `dist/` holds artifacts of another version, or when the version is
+  already on PyPI — a version number cannot be reused.
+
+  A token in `TWINE_PASSWORD` (e.g. exported from `.zshrc`) also works and takes
+  precedence, but it has to be account-wide rather than project-scoped, it is
+  exported to every process, and `.zshrc` tends to end up in a dotfiles repo. The
+  project previously published through a GitHub Trusted Publisher (OIDC); that
+  path died with the workflows.
 
 ## Step 1 — `make preflight`
 

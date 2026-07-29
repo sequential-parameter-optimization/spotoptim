@@ -24,6 +24,14 @@ PKG            := spotoptim
 SITE           := _site
 RELEASE_BRANCH := main
 
+# Index-server alias in ~/.pypirc. That file holds one PROJECT-SCOPED API token
+# per alias, which is why the alias must be named: twine otherwise looks for a
+# [pypi] section, does not find one, and stops mid-`ship` on an interactive
+# "Enter your API token:" prompt. Do NOT move the token into the environment
+# (.zshrc): an env token has to be account-wide rather than project-scoped, it
+# is exported to every process, and .zshrc tends to end up in a dotfiles repo.
+TWINE_REPOSITORY ?= spotoptim
+
 # The Quarto CLI version this project renders with. Renders are not blocked on
 # a mismatch, but `make doc` warns so version drift is never silent. The
 # retired quarto-build.yml pinned 1.8.27; the pin now names the version that
@@ -54,6 +62,11 @@ VERSION        ?=
 # NOT .SHELLFLAGS: macOS ships GNU Make 3.81, which ignores that variable
 # entirely (it arrived in 3.82). Anything relying on it fails open and silent.
 SHELL          := /bin/bash
+
+# twine reads both. Non-interactive turns a missing credential into an error
+# with a message instead of a prompt that silently blocks an unattended `ship`.
+export TWINE_REPOSITORY
+export TWINE_NON_INTERACTIVE := 1
 
 # Commits that git-cliff can parse. Anything else is silently dropped from the
 # changelog, so `check-commits` refuses the release instead.
@@ -316,7 +329,40 @@ ship: ## Publish a staged release end to end: GitLab tag, then PyPI, then docs
 	@echo "    Docs:   $(DEPLOY_URL)"
 	@echo "    Optional: make gitlab-release VERSION=$(VERSION)"
 
-publish:  ## Upload dist/ to PyPI (called by `ship`; needs a token in ~/.pypirc)
+publish:  ## Upload dist/ to PyPI (called by `ship`; token from ~/.pypirc)
+	@test -n "$$TWINE_PASSWORD" || \
+	grep -qE '^\[$(TWINE_REPOSITORY)\]' $(HOME)/.pypirc 2>/dev/null || { \
+		echo "ERROR: no [$(TWINE_REPOSITORY)] section in ~/.pypirc, and TWINE_PASSWORD is unset."; \
+		echo "  Without one, twine stops here and prompts for a token by hand."; \
+		echo ""; \
+		echo "  Fix: mint a PROJECT-SCOPED token at"; \
+		echo "       https://pypi.org/manage/project/spotoptim/settings/"; \
+		echo "  then add to ~/.pypirc (chmod 600):"; \
+		echo ""; \
+		echo "      [$(TWINE_REPOSITORY)]"; \
+		echo "      repository = https://upload.pypi.org/legacy/"; \
+		echo "      username = __token__"; \
+		echo "      password = pypi-<the token>"; \
+		echo ""; \
+		echo "  and add '$(TWINE_REPOSITORY)' to the index-servers list under [distutils]."; \
+		exit 1; }
+	@set -eo pipefail; \
+	ver=$$(grep -m1 '^version = ' pyproject.toml | cut -d'"' -f2); \
+	ls dist/*.whl >/dev/null 2>&1 || { \
+		echo "ERROR: dist/ holds no wheel."; \
+		echo "  Fix: make build"; exit 1; }; \
+	stale=$$(ls dist/ | grep -vF "$$ver" || true); \
+	if [ -n "$$stale" ]; then \
+		echo "ERROR: dist/ holds artifacts that are not version $$ver:"; \
+		printf '%s\n' "$$stale" | sed 's/^/      /'; \
+		echo "  Fix: make build    # rm -rf dist, then rebuild"; \
+		exit 1; \
+	fi; \
+	if curl -fsS -o /dev/null "https://pypi.org/pypi/spotoptim/$$ver/json" 2>/dev/null; then \
+		echo "ERROR: spotoptim $$ver is already on PyPI - a version cannot be re-uploaded."; \
+		echo "  Fix: cut a new version with 'make release VERSION=X.Y.Z' instead."; \
+		exit 1; \
+	fi
 	uvx twine check dist/*
 	uvx twine upload dist/*
 
