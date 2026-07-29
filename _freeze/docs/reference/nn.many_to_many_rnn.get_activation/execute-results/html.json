@@ -1,0 +1,12 @@
+{
+  "hash": "a462e72df38f29f0bc3b0f78f2636034",
+  "result": {
+    "engine": "jupyter",
+    "markdown": "---\ntitle: nn.many_to_many_rnn.get_activation\n---\n\n\n\n```python\nnn.many_to_many_rnn.get_activation(name)\n```\n\nReturn the activation module for a spotPython ``act_fn`` level name.\n\n## Parameters {.doc-section .doc-section-parameters}\n\n| Name   | Type         | Description                                                                                                                                                    | Default    |\n|--------|--------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------|------------|\n| name   | [str](`str`) | Activation name. Options: - \"Sigmoid\" - \"Tanh\" - \"ReLU\" - \"LeakyReLU\": negative slope 0.1, matching spotPython. - \"ELU\" - \"Swish\": implemented as ``nn.SiLU``. | _required_ |\n\n## Returns {.doc-section .doc-section-returns}\n\n| Name   | Type                                         | Description                                    |\n|--------|----------------------------------------------|------------------------------------------------|\n|        | [nn](`torch.nn`).[Module](`torch.nn.Module`) | nn.Module: A fresh activation module instance. |\n\n## Raises {.doc-section .doc-section-raises}\n\n| Name   | Type                       | Description                                     |\n|--------|----------------------------|-------------------------------------------------|\n|        | [ValueError](`ValueError`) | If ``name`` is not a supported activation name. |\n\n## Examples {.doc-section .doc-section-examples}\n\n\n::: {#fbcc415f .cell execution_count=1}\n``` {.python .cell-code}\nfrom spotoptim.nn.many_to_many_rnn import get_activation\n\nact = get_activation(\"LeakyReLU\")\nprint(type(act).__name__, act.negative_slope)\n```\n\n::: {.cell-output .cell-output-stdout}\n```\nLeakyReLU 0.1\n```\n:::\n:::\n\n\n",
+    "supporting": [
+      "nn.many_to_many_rnn.get_activation_files"
+    ],
+    "filters": [],
+    "includes": {}
+  }
+}

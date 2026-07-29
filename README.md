@@ -1,5 +1,5 @@
 <div align="left">
-  <img src="https://raw.githubusercontent.com/sequential-parameter-optimization/spotoptim/main/img/spotLogo.png" alt="spotoptim Logo" width="300">
+  <img src="img/spotLogo.png" alt="spotoptim Logo" width="300">
 </div>
 
 
@@ -8,25 +8,19 @@
 Sequential Parameter Optimization Toolbox
 
 
-[![Python Version](https://img.shields.io/badge/python-3.14%2B-blue)](https://www.python.org/downloads/)
+[![Python Version](https://img.shields.io/badge/python-3.13%2B-blue)](https://www.python.org/downloads/)
 [![PyPI Version](https://img.shields.io/pypi/v/spotoptim)](https://pypi.org/project/spotoptim/)
 [![PyPI Downloads](https://img.shields.io/pypi/dm/spotoptim)](https://pypi.org/project/spotoptim/)
 [![Total Downloads](https://static.pepy.tech/badge/spotoptim)](https://pepy.tech/project/spotoptim)
-[![License](https://img.shields.io/github/license/sequential-parameter-optimization/spotoptim)](LICENSE)
-
-### Testing & Quality
-
-[![Build Status](https://img.shields.io/github/actions/workflow/status/sequential-parameter-optimization/spotoptim/ci.yml?branch=main&label=Tests)](https://github.com/sequential-parameter-optimization/spotoptim/actions/workflows/ci.yml)
-[![codecov](https://codecov.io/gh/sequential-parameter-optimization/spotoptim/branch/main/graph/badge.svg)](https://codecov.io/gh/sequential-parameter-optimization/spotoptim)
-[![REUSE status](https://api.reuse.software/badge/github.com/sequential-parameter-optimization/spotoptim)](https://api.reuse.software/info/github.com/sequential-parameter-optimization/spotoptim)
-[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/sequential-parameter-optimization/spotoptim/badge)](https://scorecard.dev/viewer/?uri=github.com/sequential-parameter-optimization/spotoptim)
-[![Documentation](https://img.shields.io/badge/docs-passing-brightgreen)](https://sequential-parameter-optimization.github.io/spotoptim/)
-[![GitHub Release](https://img.shields.io/github/v/release/sequential-parameter-optimization/spotoptim)](https://github.com/sequential-parameter-optimization/spotoptim/releases)
-
-### Status
-
-[![Maintenance](https://img.shields.io/badge/maintenance-active-green)](https://github.com/sequential-parameter-optimization/spotoptim)
+[![License](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue)](LICENSE)
+[![Documentation](https://img.shields.io/badge/docs-advm1-brightgreen)](https://advm1.gm.fh-koeln.de/~bartz/spotoptim/)
 [![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
+
+Quality assurance runs locally, not in CI: `make verify` (REUSE/SPDX
+compliance, formatting, the test suite with its coverage floor, and a full
+documentation render) is the gate before every push and release. Commit- and
+push-time hooks are configured in `.pre-commit-config.yaml`. See
+[CONTRIBUTING.md](CONTRIBUTING.md) and [RELEASING.md](RELEASING.md).
 
 ## About spotoptim
 
@@ -35,7 +29,9 @@ Sequential Parameter Optimization Toolbox
 
 ## Documentation
 
- Documentation (API) is available at: [https://sequential-parameter-optimization.github.io/spotoptim/](https://sequential-parameter-optimization.github.io/spotoptim/)
+ Documentation (API) is available at: [https://advm1.gm.fh-koeln.de/~bartz/spotoptim/](https://advm1.gm.fh-koeln.de/~bartz/spotoptim/)
+
+ Source: [gitlab.git.nrw/thk-f10/spotsevenlab/spotoptim](https://gitlab.git.nrw/thk-f10/spotsevenlab/spotoptim)
 
 ## License
 
@@ -221,7 +217,7 @@ See notebooks/spotoptim_tests.ipynb for interactive examples and API usage demon
 Detailed documentation and tutorials are available in the docs/ directory and on the official documentation site.
 
 - [SPOT Examples](docs/examples.md) - Simple runs and visualization
-- [Step-by-Step Tutorial](https://sequential-parameter-optimization.github.io/spotoptim/qmd/spot_step_by_step.html) - Comprehensive optimization guide
+- [Step-by-Step Tutorial](https://advm1.gm.fh-koeln.de/~bartz/spotoptim/docs/sequential-parameter-optimization-cookbook.html) - Comprehensive optimization guide
 
 Run the test-based examples:
 ```bash
@@ -235,27 +231,33 @@ See docs/examples.md for more details and additional examples.
 
 ```bash
 # Clone repository
-git clone https://github.com/sequential-parameter-optimization/spotoptim.git
+git clone git@gitlab.git.nrw:thk-f10/spotsevenlab/spotoptim.git
 cd spotoptim
 
-# Install with uv (editable, with dev dependencies)
-uv sync --extra dev
+# Install the dev environment
+make sync
 
-# Run the fast suite (excludes slow end-to-end tests) — what CI/PRs gate on
-uv run pytest tests/ -m "not slow" -n auto
+# Run the fast suite (excludes slow end-to-end tests)
+make test-fast
 
-# Run the full suite (everything, including slow tests)
-uv run pytest tests/ -n auto
+# Run the full suite with the coverage floor
+make test
 
-# Build package
-uv build
+# Build wheel + sdist into dist/
+make build
 ```
+
+`make help` lists every target. The `Makefile` is the whole pipeline — there is
+no CI, so `make verify` (REUSE, formatting, tests, documentation render) is the
+gate before every push. See [CONTRIBUTING.md](CONTRIBUTING.md) and
+[RELEASING.md](RELEASING.md).
 
 ### Fast vs. full tests
 
 Heavy end-to-end optimization tests are tagged `@pytest.mark.slow` (registered
-centrally in `tests/conftest.py`). The fast path skips them with `-m "not slow"`;
-the full suite and the nightly CI job run everything.
+centrally in `tests/conftest.py`). `make test-fast` skips them; `make test` runs
+everything and enforces the coverage floor. There is no nightly job any more —
+if you only ever run the fast path, the slow tests never run at all.
 
 ### Git hooks (pre-push test gate)
 
@@ -274,51 +276,11 @@ Emergency bypass (use sparingly): `git push --no-verify`. Note that the bare
 `pre-commit install` only wires the commit stage — the `--hook-type pre-push`
 flag is required to enable the test gate.
 
-## Release Troubleshooting
+## Releasing
 
-If a release fails (for example with `semantic-release` push/tag permission errors), use this checklist.
-
-### 1) Push workflow updates
-
-```bash
-git add .github/workflows/release.yml .github/workflows/release-preflight.yml README.md
-git commit -m "docs(ci): add release troubleshooting and preflight instructions"
-git push origin main
-```
-
-### 2) Run and inspect workflows
-
-```bash
-# List workflows
-gh workflow list
-
-# Check latest runs
-gh run list --workflow "Release Preflight" --limit 5
-gh run list --workflow "Release" --limit 5
-
-# Show detailed logs
-gh run view --workflow "Release Preflight" --log
-gh run view --workflow "Release" --log
-```
-
-### 3) Compare release-related settings between repositories
-
-```bash
-for r in spotoptim spotforecast2_safe; do
-    echo "== $r =="
-    gh api repos/sequential-parameter-optimization/$r/actions/permissions/workflow \
-        --jq '{default_workflow_permissions,can_approve_pull_request_reviews}'
-    gh secret list -R sequential-parameter-optimization/$r
-    gh api repos/sequential-parameter-optimization/$r/rulesets \
-        --jq '.[]|{name,target,enforcement,bypass_actors}'
-done
-```
-
-### 4) Required GitHub settings
-
-- **Actions workflow permissions**: `Read and write`
-- **Token secret**: `SEMANTIC_RELEASE_TOKEN` should exist (or rely on `github.token`)
-- **Branch/ruleset policy**: must allow push/tag creation by GitHub Actions (or PAT owner)
+Releases are cut by hand with `make release VERSION=X.Y.Z`, reviewed, then
+`make release-commit`. The full procedure — including what the retired CI used
+to do and no longer does — is in [RELEASING.md](RELEASING.md).
 
 ## License
 

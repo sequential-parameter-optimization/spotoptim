@@ -1,0 +1,12 @@
+{
+  "hash": "0818f72cc00c893e5de74d01a35f3950",
+  "result": {
+    "engine": "jupyter",
+    "markdown": "---\ntitle: utils.seed\n---\n\n\n\n`utils.seed`\n\nGlobal seeding for fully reproducible torch experiments.\n\nPorted from the ``seed_everything`` helper of the schu25a compressor-map\nstudy (``src/rnn/utils.py``): seeds Python, NumPy, and torch (CPU, CUDA, and\nMPS) and switches cuDNN to deterministic mode, so that repeated runs on the\nsame device produce bit-identical results.\n\nRequires the ``torch`` optional extra (``pip install 'spotoptim[torch]'``).\n\n## Functions\n\n| Name | Description |\n| --- | --- |\n| [seed_everything](#spotoptim.utils.seed.seed_everything) | Seed every random number generator relevant to a torch experiment. |\n\n### seed_everything { #spotoptim.utils.seed.seed_everything }\n\n```python\nutils.seed.seed_everything(seed)\n```\n\nSeed every random number generator relevant to a torch experiment.\n\nSeeds Python's ``random``, ``PYTHONHASHSEED``, NumPy, and torch (CPU and\nCUDA unconditionally, MPS when available), and sets\n``torch.backends.cudnn.deterministic = True`` and\n``torch.backends.cudnn.benchmark = False``.\n\n#### Parameters {.doc-section .doc-section-parameters}\n\n| Name   | Type         | Description     | Default    |\n|--------|--------------|-----------------|------------|\n| seed   | [int](`int`) | The seed value. | _required_ |\n\n#### Note {.doc-section .doc-section-note}\n\n- cuDNN determinism and benchmark flags are process-global side\n  effects; they may slow down convolutional workloads.\n- Unlike the schu25a original, the MPS generator is only seeded when\n  the MPS backend is available, so the function also works on\n  CPU-only Linux hosts.\n\n#### Examples {.doc-section .doc-section-examples}\n\n\n::: {#a0203c0f .cell execution_count=1}\n``` {.python .cell-code}\nimport torch\nfrom spotoptim.utils.seed import seed_everything\n\nseed_everything(42)\na = torch.rand(3)\nseed_everything(42)\nb = torch.rand(3)\nprint(torch.equal(a, b))\n```\n\n::: {.cell-output .cell-output-stdout}\n```\nTrue\n```\n:::\n:::\n\n\n",
+    "supporting": [
+      "utils.seed_files"
+    ],
+    "filters": [],
+    "includes": {}
+  }
+}

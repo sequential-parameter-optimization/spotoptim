@@ -1,0 +1,12 @@
+{
+  "hash": "314907a1fed54226a62034a6a48336d0",
+  "result": {
+    "engine": "jupyter",
+    "markdown": "---\ntitle: utils.seed.seed_everything\n---\n\n\n\n```python\nutils.seed.seed_everything(seed)\n```\n\nSeed every random number generator relevant to a torch experiment.\n\nSeeds Python's ``random``, ``PYTHONHASHSEED``, NumPy, and torch (CPU and\nCUDA unconditionally, MPS when available), and sets\n``torch.backends.cudnn.deterministic = True`` and\n``torch.backends.cudnn.benchmark = False``.\n\n## Parameters {.doc-section .doc-section-parameters}\n\n| Name   | Type         | Description     | Default    |\n|--------|--------------|-----------------|------------|\n| seed   | [int](`int`) | The seed value. | _required_ |\n\n## Note {.doc-section .doc-section-note}\n\n- cuDNN determinism and benchmark flags are process-global side\n  effects; they may slow down convolutional workloads.\n- Unlike the schu25a original, the MPS generator is only seeded when\n  the MPS backend is available, so the function also works on\n  CPU-only Linux hosts.\n\n## Examples {.doc-section .doc-section-examples}\n\n\n::: {#0d6abe66 .cell execution_count=1}\n``` {.python .cell-code}\nimport torch\nfrom spotoptim.utils.seed import seed_everything\n\nseed_everything(42)\na = torch.rand(3)\nseed_everything(42)\nb = torch.rand(3)\nprint(torch.equal(a, b))\n```\n\n::: {.cell-output .cell-output-stdout}\n```\nTrue\n```\n:::\n:::\n\n\n",
+    "supporting": [
+      "utils.seed.seed_everything_files"
+    ],
+    "filters": [],
+    "includes": {}
+  }
+}

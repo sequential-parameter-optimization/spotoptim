@@ -1,17 +1,35 @@
 # Contributing to spotoptim
 
-Thank you for contributing! This guide covers the development setup, documentation workflow, and CI pipeline.
+Thank you for contributing! This guide covers the development setup, the
+documentation workflow, and how releases are cut.
+
+There is no CI. The `Makefile` at the repository root is the whole pipeline;
+`make help` lists every target and `make verify` is the gate before every push.
 
 ---
 
 ## Development Setup
 
 ```sh
-# Clone and set up the project venv (Python 3.14, managed by uv)
-git clone https://github.com/sequential-parameter-optimization/spotoptim.git
+# Clone and set up the project venv (managed by uv)
+git clone git@gitlab.git.nrw:thk-f10/spotsevenlab/spotoptim.git
 cd spotoptim
-uv sync --all-extras --group dev
+make sync          # uv sync --extra dev --extra docs
 ```
+
+| Target | What it does |
+| ------ | ------------ |
+| `make sync` | install/refresh the dev environment |
+| `make test` | full suite (including `@pytest.mark.slow`) with the coverage floor |
+| `make test-fast` | the fast subset, `-m "not slow"` |
+| `make format` | black + isort |
+| `make lint` | formatting checks (blocking) plus ruff and ty (reported) |
+| `make guard` | REUSE/SPDX licensing compliance |
+| `make doc` | build the API reference and render the site into `_site/` |
+| `make doc-publish` | render, then rsync the site to the web server |
+| `make verify` | `guard lint test doc` — run this before every push |
+| `make build` | wheel + sdist into `dist/` |
+| `make release` | stage a release (see [RELEASING.md](RELEASING.md)) |
 
 > **Optional**: activate for shorter commands in interactive shell sessions:
 > ```sh
@@ -24,14 +42,10 @@ uv sync --all-extras --group dev
 ## Documentation Setup
 
 The API docs use [Quarto](https://quarto.org) + [quartodoc](https://machow.github.io/quartodoc/).
-A **separate Python 3.13 venv** is required because `quartodoc 0.11.x` is incompatible with Python 3.14.
-
-```sh
-# Create the docs venv (one-time setup — run once from the project root)
-uv venv --python 3.13 .venv-docs
-uv pip install --python .venv-docs/bin/python -r requirements-docs.txt
-uv pip install --python .venv-docs/bin/python -e .   # make spotoptim importable during doc builds
-```
+Both come from the `docs` extra, which `make sync` installs — no separate venv
+is needed. (A `.venv-docs` at Python 3.13 used to be required because quartodoc
+0.11.x could not run on 3.14; that is no longer the case, and
+`requirements-docs.txt` has been removed.)
 
 ---
 
@@ -40,51 +54,38 @@ uv pip install --python .venv-docs/bin/python -e .   # make spotoptim importable
 After editing docstrings in `src/spotoptim/**`:
 
 ```sh
-# 1. Regenerate API reference stubs from docstrings
-.venv-docs/bin/quartodoc build --config _quarto.yml
-
-# 2. (Optional) Preview rendered HTML locally
-quarto render docs/reference/
-# Output goes to _site/docs/reference/
+make doc          # quartodoc_build.py -> quartodoc interlinks -> quarto render
+open _site/index.html
 ```
 
-> **Optional**: activate for shorter commands in interactive shell sessions:
-> ```sh
-> source .venv-docs/bin/activate   # then use quartodoc, python, … directly
-> ```
-> Not required — calling `.venv-docs/bin/quartodoc` directly uses the correct
-> interpreter and packages without any shell state changes.
+> **No need to commit the generated `.qmd` files** — they are gitignored and
+> rebuilt by `make doc`. Only commit changes to `_quarto.yml` or docstrings.
 
-> **No need to commit the generated `.qmd` files** — they are gitignored and rebuilt
-> fresh by CI on every push. Only commit changes to `_quarto.yml` or docstrings.
+> **Do commit `_freeze/`.** Quarto's `freeze: auto` reuses stored cell outputs
+> and re-executes only documents whose source changed. There is no CI cache any
+> more, so the committed store is the only thing that keeps a fresh clone from
+> re-executing every document.
+
+Publish with `make doc-publish` (`DRY_RUN=1 make doc-publish` previews the file
+list without writing to the server).
 
 ---
 
-## Pre-push Hook (Recommended)
+## Git hooks
 
-Install a fast pre-push hook that validates docstrings parse correctly before every push:
+`.pre-commit-config.yaml` is the only automated enforcement left anywhere in the
+project. Hooks live in `.git/` and are per-clone, so install them once:
 
 ```sh
-cat > .git/hooks/pre-push << 'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
-VENV=".venv-docs"
-if [[ ! -f "$VENV/bin/quartodoc" ]]; then
-  echo "⚠️  pre-push: $VENV not found, skipping doc check."
-  exit 0
-fi
-echo "🔍 pre-push: checking quartodoc can parse all docstrings..."
-if "$VENV/bin/quartodoc" build --config _quarto.yml; then
-  echo "✅ pre-push: quartodoc build OK"
-else
-  echo "❌ pre-push: quartodoc build FAILED — fix docstring errors before pushing"
-  exit 1
-fi
-EOF
-chmod +x .git/hooks/pre-push
+uv run pre-commit install --hook-type pre-push --hook-type pre-commit
 ```
 
-To bypass the hook for a WIP commit: `git push --no-verify`
+- on `git commit` → `ruff check` + `black --check` on changed files
+- on `git push` → the fast test suite, blocking the push if it fails
+
+Emergency bypass (use sparingly): `git push --no-verify`. The bare
+`pre-commit install` wires only the commit stage — `--hook-type pre-push` is
+required for the test gate.
 
 ---
 
@@ -123,7 +124,7 @@ want `generated_sections.yml` to stay in sync. In practice you can safely ignore
 
 Once the sections config is correct, `quartodoc build` reads the docstrings from
 `src/` and writes stub files like `docs/reference/mymodule.qmd`. These are
-**gitignored** and rebuilt on every CI run — you never commit them manually.
+**gitignored** and rebuilt by `make doc` — you never commit them manually.
 
 ### Update workflow
 
@@ -136,7 +137,7 @@ New/renamed module in src/spotoptim/
 
         │
         ▼
-2. .venv-docs/bin/quartodoc build --config _quarto.yml
+2. make doc
    → writes/updates docs/reference/*.qmd stubs   ← AUTO
 
         │
@@ -159,26 +160,27 @@ New/renamed module in src/spotoptim/
 
 ---
 
-## CI Pipeline
+## Verification
 
-| Workflow | Trigger | What it does |
-|----------|---------|--------------|
-| `ci.yml` | Pull requests to `main` | Runs tests + ruff lint |
-| `release.yml` | Push to `main` | Tests → semantic-release → PyPI → docs deploy |
-| `docs.yml` | Manual (`workflow_dispatch`) | Rebuild & deploy docs without a release |
-| `codeql.yml` | Push to `main`, PRs, weekly | CodeQL security analysis |
-| `scorecard.yml` | Push to `main`, weekly | OpenSSF supply-chain security |
+There is no CI. `make verify` runs the whole gate locally, in this order:
 
-### Release flow
+| Step | What it checks |
+|------|----------------|
+| `make guard` | REUSE/SPDX licensing compliance |
+| `make lint` | black and isort (blocking); ruff and ty (reported, not blocking) |
+| `make test` | the full suite, including `@pytest.mark.slow`, with `fail_under = 68` |
+| `make doc` | the documentation renders end to end |
 
-Pushes to `main` with conventional commit prefixes trigger automatic releases:
+`make format` deliberately does **not** run `ruff check --fix`. The retired CI
+ran ruff with `continue-on-error`, so a backlog of findings accumulated; an
+unattended `--fix` sweep would rewrite hundreds of files at once. Pay that debt
+down deliberately, on a scoped path.
 
-| Prefix | Effect |
-|--------|--------|
-| `fix:` | Patch release (0.0.x) |
-| `feat:` | Minor release (0.x.0) |
-| `feat!:` / `BREAKING CHANGE:` | Major release (x.0.0) |
-| `docs:`, `chore:`, `ci:`, `test:` | No release |
+What the retired pipeline used to do and no longer does — CodeQL, OpenSSF
+Scorecard, GitLab SAST and Secret Detection, Codecov, the nightly full-suite
+run, PyPI Trusted Publisher uploads — is listed in [RELEASING.md](RELEASING.md).
+Do not reintroduce a workflow to "fix" one of them without deciding to
+reintroduce CI as a whole.
 
 ---
 
@@ -209,5 +211,12 @@ def my_function(x: np.ndarray, n: int = 10) -> float:
 ## Branch Strategy
 
 - **`main`** — single branch for development and releases
-- Push directly to `main`, or use short-lived feature branches with PRs
-- Every push to `main` triggers the release pipeline (which only publishes when conventional commits warrant it)
+- Push directly to `main`, or use short-lived feature branches with merge
+  requests on [GitLab](https://gitlab.git.nrw/thk-f10/spotsevenlab/spotoptim)
+- Nothing happens automatically on push. Releases are cut by hand with
+  `make release VERSION=X.Y.Z`, reviewed, then `make release-commit` — see
+  [RELEASING.md](RELEASING.md)
+
+Conventional Commits still matter: `git-cliff` groups the generated CHANGELOG
+section by commit type, so a sloppy subject line ends up in the release notes
+verbatim.

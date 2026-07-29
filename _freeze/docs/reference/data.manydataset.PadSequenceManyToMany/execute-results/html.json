@@ -1,0 +1,12 @@
+{
+  "hash": "0709e097244f7566fd6952a842745b91",
+  "result": {
+    "engine": "jupyter",
+    "markdown": "---\ntitle: data.manydataset.PadSequenceManyToMany\n---\n\n\n\n```python\ndata.manydataset.PadSequenceManyToMany()\n```\n\nPadding collate for `ManyToManyDataset` batches.\n\nPads features and targets of a batch of variable-length sequences with\nzeros to the longest sequence in the batch and records the true lengths,\nas required by ``torch.nn.utils.rnn.pack_padded_sequence``.\n\n## Examples {.doc-section .doc-section-examples}\n\n\n::: {#ffb168cc .cell execution_count=1}\n``` {.python .cell-code}\nimport pandas as pd\nfrom torch.utils.data import DataLoader\nfrom spotoptim.data.manydataset import ManyToManyDataset, PadSequenceManyToMany\n\ndf1 = pd.DataFrame({\"x\": [1.0, 2.0, 3.0], \"y\": [2.0, 4.0, 6.0]})\ndf2 = pd.DataFrame({\"x\": [4.0, 5.0], \"y\": [8.0, 10.0]})\nds = ManyToManyDataset([df1, df2], target=\"y\")\ndl = DataLoader(ds, batch_size=2, shuffle=False, collate_fn=PadSequenceManyToMany())\nx, lengths, y = next(iter(dl))\nprint(x.shape, lengths.tolist(), y.shape)\n```\n\n::: {.cell-output .cell-output-stdout}\n```\ntorch.Size([2, 3, 1]) [3, 2] torch.Size([2, 3])\n```\n:::\n:::\n\n\n",
+    "supporting": [
+      "data.manydataset.PadSequenceManyToMany_files"
+    ],
+    "filters": [],
+    "includes": {}
+  }
+}
