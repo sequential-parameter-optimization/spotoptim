@@ -9,6 +9,15 @@ Releases are cut by hand from a developer machine. There is no CI: the
 `Makefile` at the repository root is the entire pipeline, and `make verify` is
 the gate that the retired GitHub Actions workflows used to provide.
 
+The whole release is three `make` commands. Every git, uv and twine call is
+wrapped by a target — you should never need to type one by hand.
+
+```sh
+make preflight                  # what is unreleased, and is the tree ready
+make release VERSION=3.4.0      # verify + bump + changelog, STOPS for review
+make ship VERSION=3.4.0         # tag -> GitLab -> PyPI -> docs
+```
+
 ## Prerequisites
 
 * `uv` (the whole Python toolchain runs through `uv run` / `uvx`)
@@ -19,61 +28,122 @@ the gate that the retired GitHub Actions workflows used to provide.
   GitHub Trusted Publisher (OIDC); that path died with the workflows, so uploads
   now authenticate with a token.
 
-## Before you start
+## Step 1 — `make preflight`
 
-```sh
-git fetch --prune --tags        # tags decide the version and the changelog range
-git status                      # must be clean; `make release` refuses otherwise
-```
+Fetches tags, then reports the version in `pyproject.toml`, the latest tag, the
+commits since it, and whether the working tree is clean.
 
-Check the latest tag against `version` in `pyproject.toml`. This repository had
-**no tags at all** after the GitLab migration — semantic-release had pushed them
-to the now-archived GitHub repo, and they did not come across. `v3.3.1` was
-created by hand as the baseline so `git-cliff` has a range to work from. If
-`git describe --tags --abbrev=0` is ever behind `pyproject.toml` again, fix the
-tags before releasing, or the generated changelog section will cover the wrong
-range.
+It warns when the version and the latest tag disagree. This repository had **no
+tags at all** after the GitLab migration — semantic-release had pushed them to
+the now-archived GitHub repo, and they did not come across. `v3.3.1` was created
+by hand as the baseline so `git-cliff` has a range to work from. If the warning
+ever fires again, fix the tags before releasing, or the generated changelog
+section will cover the wrong range.
 
-## Cutting a release
+It also runs `check-commits`, which lists any commit subject `git-cliff` cannot
+parse. Commit your own work before `make release`; the target refuses a dirty
+tree. For the one mechanical case — a regenerated `docs/reference/_sidebar.yml`
+after adding a public symbol — use `make docs-stubs`.
+
+## Step 2 — `make release VERSION=X.Y.Z`
 
 The version is chosen by you; nothing derives it from commit messages any more.
 Conventional Commits still matter — `git-cliff` groups the changelog by them.
 
-```sh
-make verify                     # optional: release runs it too, this just fails faster
-make release VERSION=3.4.0
-```
-
-`make release` refuses to proceed unless `VERSION` is `X.Y.Z`, the working tree
-is clean, you are on `main`, and the tag `v3.4.0` does not already exist. It
-then runs the full `verify` gate, writes the version into `pyproject.toml` via
-`scripts/update_version.py --set`, relocks (`uv.lock` is committed and carries
-the version), and prepends a generated section to `CHANGELOG.md`.
+The target refuses to proceed unless `VERSION` is `X.Y.Z`, the working tree is
+clean, you are on `main`, the tag does not already exist, and every commit in
+the range parses. It then runs the full `verify` gate, writes the version into
+`pyproject.toml` via `scripts/update_version.py --set`, relocks (`uv.lock` is
+committed and carries the version), and prepends a generated section to
+`CHANGELOG.md`.
 
 **It stops there, without committing.** Read the generated changelog section —
-this is the review step that replaces the automated release notes. Edit it by
-hand if a commit message reads poorly; the file is yours now.
+this is the review step that replaces the automated release notes. Edit
+`CHANGELOG.md` by hand if a commit message reads poorly; the file is yours now.
+
+`verify` renders the site, so it leaves `_freeze/` modified. That is expected;
+`ship` sweeps it into the release commit.
+
+## Step 3 — `make ship VERSION=X.Y.Z`
+
+One target, in this order, stopping at the first failure:
+
+1. `release-commit` — commits `chore(release): X.Y.Z`, creates the annotated tag
+   `vX.Y.Z`, pushes both to GitLab. **The tag on GitLab is the GitLab release.**
+2. `build` — wheel + sdist into `dist/`. This project produces no SBOM.
+3. `publish` — `twine check`, then upload to PyPI
+4. `doc-publish` — re-render and rsync `_site/` to advm1. The documentation
+   version needs no separate step: `version_config.py` runs as a Quarto
+   pre-render hook and reads the version from the installed distribution.
+5. `freeze-commit` — commits and pushes any `_freeze/` churn that render left
+
+`ship` aborts immediately unless `pyproject.toml` is already at `VERSION`, so it
+cannot run before `make release`. Past that check it is the point of no return:
+a PyPI version number cannot be reused, and `0.12.8` must never be yanked (it is
+pinned by the public leaderboard reproduction ZIP).
+
+To rehearse the upload against TestPyPI first (needs a `[testpypi]` section in
+`~/.pypirc`):
 
 ```sh
-git diff                        # read the CHANGELOG section and the version bump
-make release-commit VERSION=3.4.0
+make build
+make publish-test
+make ship VERSION=3.4.0         # build reruns; the rehearsal changes nothing
 ```
 
-That commits (`chore(release): 3.4.0`), creates an annotated tag `v3.4.0`, and
-pushes both to GitLab.
-
-The documentation version needs no separate step: `version_config.py` runs as a
-Quarto pre-render hook and reads the version from the installed distribution, so
-it follows `pyproject.toml` automatically.
-
-## Publishing
+To add a GitLab Release object with the changelog section attached — optional,
+the tag alone is what GitLab needs:
 
 ```sh
-make build                      # wheel + sdist in dist/
-TWINE_REPOSITORY=testpypi make publish   # rehearsal, first time or when unsure
-make publish                    # the real upload
-make doc-publish                # render and rsync the site to advm1
+make gitlab-release VERSION=3.4.0
 ```
+
+## When a step fails
+
+Every gate stops the run and prints its own `Fix:` line. This table is the same
+information in one place.
+
+| Gate | Failure | Fix |
+|---|---|---|
+| `check-commits` | a commit subject is not a Conventional Commit; `git-cliff` would drop it from the changelog | not yet pushed: `git rebase -i <last-tag>`, reword to `type(scope): subject`. Already pushed: `ALLOW_UNPARSED=1 make release VERSION=X.Y.Z`, then add the entry to `CHANGELOG.md` by hand at the review step |
+| `guard` | missing SPDX headers | add `SPDX-FileCopyrightText` + `SPDX-License-Identifier` to each listed file |
+| `lint` | black | `make format` |
+| `lint-report` | isort / ruff / ty counts | reporting only by default. `STRICT=1 make lint` makes them blocking. `isort` currently reports ~170 files, so run it scoped, never repo-wide in one go. `ruff` is already at zero and could be promoted |
+| `test` | a test failed, or coverage below the floor | `uv run pytest tests/ -x --lf` to iterate on the failure |
+| `doc` | a Quarto cell raised | the traceback names the `.qmd`; docstring examples come from `src/` |
+| `release` | no `## [X.Y.Z]` section written | every commit in the range was unparseable — `make check-commits` |
+| `ship` | `pyproject.toml is not at X.Y.Z` | run `make release VERSION=X.Y.Z` first |
+
+Not every skipped commit is an error: `cliff.toml` deliberately hides the
+`style`, `chore`, `test`, `build` and `ci` types. Only "1 commit(s) were skipped
+due to **parse error(s)**" means something was lost — run
+`uvx git-cliff --tag vX.Y.Z --unreleased -vv` to see which.
+
+To abandon a staged release before `make ship`:
+
+```sh
+git checkout -- pyproject.toml CHANGELOG.md uv.lock
+```
+
+If `ship` fails partway, nothing rolls back automatically — it stops at the
+failing step. Re-running it is not safe once the tag exists, so finish the
+remaining steps individually: `make build`, `make publish`, `make doc-publish`,
+`make freeze-commit`.
+
+### Why errors cannot pass silently any more
+
+Three things used to let a failing step through:
+
+* `isort`, `ruff` and `ty` ran with a leading `-` in the recipe, so make printed
+  `Error 1 (ignored)` amid thousands of lines of findings and carried on. They
+  are now summarized as counts, and `STRICT=1` turns them into a gate.
+* Multi-command recipe lines (`a; b; c`) ran `b` and `c` even after `a` failed.
+  Every such recipe now starts with `set -eo pipefail;`. This is deliberately
+  *not* done with `.SHELLFLAGS`: macOS ships GNU Make 3.81, which ignores that
+  variable entirely, so relying on it would fail open and silent.
+* `git-cliff` exits 0 while warning that it skipped unparseable commits, which
+  produced a changelog with entries missing. `check-commits` now refuses the
+  release, and `release` additionally asserts the new section exists.
 
 ## What is no longer produced
 

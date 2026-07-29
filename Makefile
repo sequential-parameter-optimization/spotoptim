@@ -46,9 +46,23 @@ endif
 # Release version, supplied by the maintainer: make release VERSION=3.4.0
 VERSION        ?=
 
+# make stops BETWEEN recipe lines on failure, but not INSIDE one: a line like
+# `a; b; c` runs b and c even after a fails, and reports only c's status. The
+# fix is `set -eo pipefail;` at the head of every multi-command recipe line, and
+# `&&` rather than `;` between commands that must not run out of order.
+#
+# NOT .SHELLFLAGS: macOS ships GNU Make 3.81, which ignores that variable
+# entirely (it arrived in 3.82). Anything relying on it fails open and silent.
+SHELL          := /bin/bash
+
+# Commits that git-cliff can parse. Anything else is silently dropped from the
+# changelog, so `check-commits` refuses the release instead.
+CONVENTIONAL_RE := ^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-zA-Z0-9_./-]+\))?!?: .+
+
 .DEFAULT_GOAL := help
-.PHONY: help sync test test-fast format lint guard check-quarto doc doc-publish \
-        build verify release release-commit publish clean
+.PHONY: help sync test test-fast format lint lint-report guard check-quarto doc \
+        doc-publish build verify preflight check-commits docs-stubs release \
+        release-commit ship publish publish-test gitlab-release freeze-commit clean
 
 help:  ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
@@ -87,11 +101,40 @@ format:  ## Auto-format: black + isort
 # at all, so 170 of 237 files have unsorted imports. Enforcing isort here would
 # turn every migration into a 170-file rewrite. Promote each of these to
 # blocking once its backlog is paid down - deliberately, on scoped paths.
-lint: sync  ## Check formatting (blocking); report import order, ruff and ty findings
-	uv run black --check src/ tests/
-	-uv run isort --check-only src/ tests/
-	-uv run ruff check src/ tests/
-	-uv run ty check src/
+lint: sync  ## Check formatting (blocking); summarize import order, ruff and ty
+	@echo "==> black --check"
+	@uv run black --check src/ tests/ || { \
+		echo ""; \
+		echo "  FAILED: files are not black-formatted."; \
+		echo "  Fix: make format"; \
+		exit 1; }
+	@$(MAKE) --no-print-directory lint-report
+
+# isort, ruff and ty report counts rather than block, and rather than burying a
+# real failure under thousands of lines. A jump in a count is the signal.
+# STRICT=1 turns all three into a gate; promote each once its backlog is paid
+# down. Note `make format` rewrites 170 files at once - scope it deliberately.
+lint-report:  ## Count isort, ruff and ty findings (STRICT=1 makes them blocking)
+	@set -eo pipefail; \
+	isort_out=$$(uv run isort --check-only src/ tests/ 2>&1 || true); \
+	isort_n=$$(printf '%s\n' "$$isort_out" | grep -c '^ERROR' || true); \
+	ruff_out=$$(uv run ruff check --quiet --output-format=concise src/ tests/ || true); \
+	ruff_n=$$(printf '%s' "$$ruff_out" | grep -c . || true); \
+	ty_out=$$(uv run ty check src/ 2>&1 || true); \
+	ty_n=$$(printf '%s\n' "$$ty_out" | sed -n 's/^Found \([0-9][0-9]*\) diagnostic.*/\1/p' | tail -1); \
+	ty_n=$${ty_n:-0}; \
+	echo ""; \
+	echo "  isort : $$isort_n files  (detail: uv run isort --check-only src/ tests/)"; \
+	echo "  ruff  : $$ruff_n findings  (detail: uv run ruff check src/ tests/)"; \
+	echo "  ty    : $$ty_n findings  (detail: uv run ty check src/)"; \
+	if [ -n "$(STRICT)" ] && [ $$((isort_n + ruff_n + ty_n)) -gt 0 ]; then \
+		echo ""; \
+		echo "  FAILED: STRICT=1 and the tree is not clean under isort/ruff/ty."; \
+		echo "  Fix: uv run isort <path> / uv run ruff check --fix <path>  (scoped)"; \
+		exit 1; \
+	fi; \
+	echo "  (reporting only - rerun with STRICT=1 to make these blocking)"; \
+	echo ""
 
 # Deliberately slim. This project has no prohibited-dependency contract (torch,
 # matplotlib and friends ship as documented extras) and no API-coverage script,
@@ -99,10 +142,17 @@ lint: sync  ## Check formatting (blocking); report import order, ruff and ty fin
 # check either: docs/reference/*.qmd is gitignored and regenerated on every
 # build, so a git-diff gate would be a no-op.
 guard: sync  ## Compliance gate: SPDX / REUSE licensing
-	uvx reuse lint
+	@echo "==> reuse lint (SPDX headers)"
+	@uvx reuse lint || { \
+		echo ""; \
+		echo "  FAILED: files are missing SPDX headers or a license."; \
+		echo "  Fix: add the SPDX-FileCopyrightText and SPDX-License-Identifier lines"; \
+		echo "       to each file listed above."; \
+		exit 1; }
 
 check-quarto:
-	@have=$$(quarto --version 2>/dev/null || echo "not installed"); \
+	@set -eo pipefail; \
+	have=$$(quarto --version 2>/dev/null || echo "not installed"); \
 	if [ "$$have" != "$(QUARTO_VERSION)" ]; then \
 		echo "WARNING: quarto $$have found, $(QUARTO_VERSION) is the recorded pin"; \
 	fi
@@ -123,6 +173,91 @@ build:  ## Build the wheel and sdist into dist/
 verify: guard lint test doc  ## Full pre-release gate (replaces the deleted CI workflows)
 	@echo "==> verify: all gates passed"
 
+# ---------------------------------------------------------------------------
+# Release - three commands, end to end:
+#
+#   make preflight                 what is unreleased, and is the tree ready
+#   make release VERSION=X.Y.Z     verify + bump + changelog, STOPS for review
+#   make ship VERSION=X.Y.Z        tag -> GitLab -> PyPI -> docs, in that order
+#
+# Everything below wraps the git, uv and twine calls so the maintainer never
+# types them by hand. `ship` is the point of no return: a PyPI version number
+# cannot be reused, and 0.12.8 must never be yanked (leaderboard repro pin).
+# ---------------------------------------------------------------------------
+
+preflight:  ## Report release readiness: tags, version, unreleased commits, tree state
+	@git fetch --prune --tags
+	@set -eo pipefail; \
+	cur=$$(grep -m1 '^version = ' pyproject.toml | cut -d'"' -f2); \
+	tag=$$(git describe --tags --abbrev=0 2>/dev/null || echo ""); \
+	echo ""; \
+	echo "  version in pyproject.toml : $$cur"; \
+	echo "  latest tag                : $${tag:-none}"; \
+	if [ -n "$$tag" ] && [ "v$$cur" != "$$tag" ]; then \
+		echo "  WARNING: version and tag disagree - fix the tags before releasing,"; \
+		echo "           git-cliff would otherwise read the wrong commit range"; \
+	fi; \
+	echo ""; \
+	echo "  unreleased commits:"; \
+	if [ -n "$$tag" ]; then \
+		git log --oneline "$$tag..HEAD" | sed 's/^/    /'; \
+	else \
+		git log --oneline | sed 's/^/    /'; \
+	fi; \
+	echo ""; \
+	if [ -n "$$(git status --porcelain)" ]; then \
+		echo "  working tree is DIRTY - commit your work before 'make release':"; \
+		git status --short | sed 's/^/    /'; \
+		echo "  (for a regenerated docs/reference/_sidebar.yml use: make docs-stubs)"; \
+	else \
+		echo "  working tree is clean - ready for 'make release VERSION=X.Y.Z'"; \
+	fi; \
+	echo ""
+	@$(MAKE) --no-print-directory check-commits ALLOW_UNPARSED=1
+
+# git-cliff drops commits it cannot parse and exits 0 while doing it - the
+# release still "succeeds" with a changelog that is missing entries. This turns
+# that warning into a stop. ALLOW_UNPARSED=1 proceeds anyway, for the case where
+# the offending commit is already pushed and rewording it would rewrite history.
+check-commits:  ## Verify every commit since the last tag parses as a Conventional Commit
+	@set -eo pipefail; \
+	tag=$$(git describe --tags --abbrev=0 2>/dev/null || echo ""); \
+	bad=$$(git log --no-merges --pretty=%s $${tag:+$$tag..HEAD} | \
+		grep -vE '$(CONVENTIONAL_RE)' || true); \
+	if [ -z "$$bad" ]; then \
+		echo "==> all commits since $${tag:-the root} parse as Conventional Commits"; \
+	else \
+		echo ""; \
+		echo "  These commits do NOT parse as Conventional Commits, and git-cliff"; \
+		echo "  would silently drop them from CHANGELOG.md:"; \
+		echo ""; \
+		printf '%s\n' "$$bad" | sed 's/^/      /'; \
+		echo ""; \
+		echo "  Fix, if the commit is NOT yet pushed:"; \
+		echo "      git rebase -i $${tag:-HEAD~5}    # mark 'reword', use 'type(scope): subject'"; \
+		echo "  Fix, if it IS pushed (do not rewrite published history):"; \
+		echo "      ALLOW_UNPARSED=1 make release VERSION=X.Y.Z"; \
+		echo "      then add the missing entry to CHANGELOG.md by hand at the review step"; \
+		echo ""; \
+		test -n "$(ALLOW_UNPARSED)" || exit 1; \
+		echo "  ALLOW_UNPARSED=1 - continuing; remember to hand-edit CHANGELOG.md"; \
+	fi
+
+# docs/reference/*.qmd is gitignored, but the sidebar quartodoc generates beside
+# it is tracked - so adding a public symbol dirties the tree and trips the
+# clean-tree guard in `release`. This is the one mechanical commit for that.
+docs-stubs:  ## Regenerate the API reference and commit the sidebar if it changed
+	uv run python docs/quartodoc_build.py
+	uv run quartodoc interlinks
+	@set -eo pipefail; \
+	if [ -z "$$(git status --porcelain -- docs/reference)" ]; then \
+		echo "==> docs/reference already current"; \
+	else \
+		git add docs/reference && \
+		git commit -m "docs(api): regenerate the quartodoc reference sidebar" && \
+		echo "==> committed the regenerated sidebar"; \
+	fi
+
 release:  ## Stage a release: make release VERSION=X.Y.Z (bumps + changelog, no commit)
 	@test -n "$(VERSION)" || { \
 		echo "ERROR: set VERSION, e.g. make release VERSION=3.4.0"; exit 1; }
@@ -132,26 +267,86 @@ release:  ## Stage a release: make release VERSION=X.Y.Z (bumps + changelog, no 
 		echo "ERROR: working tree is dirty - commit or stash first"; exit 1; }
 	@test "$$(git rev-parse --abbrev-ref HEAD)" = "$(RELEASE_BRANCH)" || { \
 		echo "ERROR: releases are cut from $(RELEASE_BRANCH)"; exit 1; }
+	@git fetch --prune --tags
 	@git rev-parse -q --verify "refs/tags/v$(VERSION)" >/dev/null && { \
 		echo "ERROR: tag v$(VERSION) already exists"; exit 1; } || true
+	$(MAKE) --no-print-directory check-commits
 	$(MAKE) verify
 	uv run python scripts/update_version.py --set $(VERSION)
 	uv lock
 	uvx git-cliff --tag v$(VERSION) --unreleased --prepend CHANGELOG.md
+	@grep -q '^## \[$(VERSION)\]' CHANGELOG.md || { \
+		echo ""; \
+		echo "ERROR: git-cliff wrote no '## [$(VERSION)]' section to CHANGELOG.md."; \
+		echo "       Every commit in the range was skipped, or the range is empty."; \
+		echo "       Fix: make check-commits    # shows which subjects fail to parse"; \
+		echo "       Undo the bump: git checkout -- pyproject.toml CHANGELOG.md uv.lock"; \
+		exit 1; }
 	@git --no-pager diff --stat
 	@echo ""
 	@echo "==> Review the CHANGELOG section above, then:"
-	@echo "    make release-commit VERSION=$(VERSION)"
+	@echo "    make ship VERSION=$(VERSION)"
+	@echo "==> To abandon this staged release instead:"
+	@echo "    git checkout -- pyproject.toml CHANGELOG.md uv.lock"
 
-release-commit:  ## Commit, tag and push the staged release
+release-commit:  ## Commit, tag and push the staged release (called by `ship`)
 	@test -n "$(VERSION)" || { echo "ERROR: set VERSION"; exit 1; }
 	git commit -am "chore(release): $(VERSION)"
 	git tag -a "v$(VERSION)" -m "Release $(VERSION)"
 	git push origin $(RELEASE_BRANCH) --follow-tags
 
-publish:  ## Upload dist/ to PyPI (TWINE_REPOSITORY=testpypi for a rehearsal)
+# Recursive $(MAKE) rather than prerequisites: the order here is load-bearing
+# and prerequisite order is not guaranteed under `make -j`. No sbom step - this
+# project does not produce one.
+ship: ## Publish a staged release end to end: GitLab tag, then PyPI, then docs
+	@test -n "$(VERSION)" || { \
+		echo "ERROR: set VERSION, e.g. make ship VERSION=3.4.0"; exit 1; }
+	@grep -q '^version = "$(VERSION)"$$' pyproject.toml || { \
+		echo "ERROR: pyproject.toml is not at $(VERSION)."; \
+		echo "       Run 'make release VERSION=$(VERSION)' first."; exit 1; }
+	$(MAKE) release-commit VERSION=$(VERSION)
+	$(MAKE) build
+	$(MAKE) publish
+	$(MAKE) doc-publish
+	$(MAKE) freeze-commit
+	@echo ""
+	@echo "==> shipped $(VERSION)"
+	@echo "    GitLab: tag v$(VERSION) on $(RELEASE_BRANCH)"
+	@echo "    PyPI:   https://pypi.org/project/spotoptim/$(VERSION)/"
+	@echo "    Docs:   $(DEPLOY_URL)"
+	@echo "    Optional: make gitlab-release VERSION=$(VERSION)"
+
+publish:  ## Upload dist/ to PyPI (called by `ship`; needs a token in ~/.pypirc)
 	uvx twine check dist/*
 	uvx twine upload dist/*
+
+publish-test:  ## Rehearse the upload against TestPyPI (needs [testpypi] in ~/.pypirc)
+	TWINE_REPOSITORY=testpypi $(MAKE) publish
+
+# Optional: the tag pushed by `release-commit` is what GitLab needs. This only
+# adds a Release object with the changelog section attached, and requires
+# `glab auth login --hostname gitlab.git.nrw` once.
+gitlab-release:  ## Optional: create a GitLab Release object from the pushed tag
+	@test -n "$(VERSION)" || { echo "ERROR: set VERSION"; exit 1; }
+	@awk '/^## \[$(VERSION)\]/{f=1;print;next} /^## \[/{if(f)exit} f' \
+		CHANGELOG.md > .release-notes.md
+	@test -s .release-notes.md || { \
+		echo "ERROR: no '## [$(VERSION)]' section found in CHANGELOG.md"; \
+		rm -f .release-notes.md; exit 1; }
+	glab release create "v$(VERSION)" --notes-file .release-notes.md
+	@rm -f .release-notes.md
+
+# A render refreshes _freeze/ execute-results, and the repo tracks them (there
+# is no CI cache behind that directory). Called by `ship`; a no-op when clean.
+freeze-commit:  ## Commit and push freeze-cache churn left by a render
+	@set -eo pipefail; \
+	if [ -z "$$(git status --porcelain -- _freeze)" ]; then \
+		echo "==> freeze cache clean - nothing to commit"; \
+	else \
+		git add _freeze && \
+		git commit -m "docs: refresh freeze cache after the release render" && \
+		git push origin $(RELEASE_BRANCH); \
+	fi
 
 clean:  ## Remove build and render artifacts (keeps the committed _freeze cache)
 	rm -rf $(SITE) .quarto dist _environment
