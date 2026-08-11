@@ -54,6 +54,15 @@ endif
 # Release version, supplied by the maintainer: make release VERSION=3.4.0
 VERSION        ?=
 
+# Every pipeline target ends with a "==> Next:" hint naming the typical next
+# command, so the RELEASING.md runbook is mirrored in the terminal. Hints are
+# suppressed when a target runs inside a larger one: `ship`, `release` and
+# `publish-test` pass IN_PIPELINE=1 to their sub-makes, and targets that also
+# run as prerequisites (make verify) additionally check $(MAKECMDGOALS). Hints
+# print only on success - a failing step keeps its own "Fix:" message as the
+# last word.
+IN_PIPELINE    ?=
+
 # make stops BETWEEN recipe lines on failure, but not INSIDE one: a line like
 # `a; b; c` runs b and c even after a fails, and reports only c's status. The
 # fix is `set -eo pipefail;` at the head of every multi-command recipe line, and
@@ -80,6 +89,9 @@ CONVENTIONAL_RE := ^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|rever
 help:  ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
 		awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
+	@echo ""
+	@echo "  Release pipeline (runbook: RELEASING.md - each step prints what to do next):"
+	@echo "    make preflight  ->  make release VERSION=X.Y.Z  ->  make ship VERSION=X.Y.Z"
 
 # The `dev` EXTRA (not the PEP 735 group of the same name) additionally pulls
 # spotoptim[all] and spotdesirability, which the full test suite needs; `docs`
@@ -92,9 +104,14 @@ sync:  ## Install the dev environment (relocks only if pyproject.toml changed)
 test: sync  ## Run the full test suite with coverage (floor: [tool.coverage.report])
 	uv run pytest tests/ -n auto --tb=short \
 		--cov=src/$(PKG) --cov-branch --cov-report=term
+	@test -n "$(IN_PIPELINE)$(filter verify,$(MAKECMDGOALS))" || { \
+		echo ""; \
+		echo "==> Next: make verify   # the full gate (guard lint test doc) before any push"; }
 
 test-fast: sync  ## Run the test suite without the @pytest.mark.slow end-to-end tests
 	uv run pytest tests/ -m "not slow" -n auto
+	@echo ""
+	@echo "==> Next: make test     # full suite with coverage - the slow tests were skipped here"
 
 # `ruff check --fix` is deliberately NOT wired in here. The retired ci.yml ran
 # ruff with continue-on-error and never failed on it, so the codebase carries a
@@ -104,6 +121,8 @@ test-fast: sync  ## Run the test suite without the @pytest.mark.slow end-to-end 
 format:  ## Auto-format: black + isort
 	uv run black src/ tests/
 	uv run isort src/ tests/
+	@echo ""
+	@echo "==> Next: make lint     # confirm the tree is clean under black"
 
 # black is blocking: .pre-commit-config.yaml already runs `black --check` on
 # every changed file, so the tree is clean under it and a failure here is always
@@ -122,6 +141,8 @@ lint: sync  ## Check formatting (blocking); summarize import order, ruff and ty
 		echo "  Fix: make format"; \
 		exit 1; }
 	@$(MAKE) --no-print-directory lint-report
+	@test -n "$(IN_PIPELINE)$(filter verify,$(MAKECMDGOALS))" || \
+		echo "==> Next: make verify   # the full gate before any push"
 
 # isort, ruff and ty report counts rather than block, and rather than burying a
 # real failure under thousands of lines. A jump in a count is the signal.
@@ -162,6 +183,9 @@ guard: sync  ## Compliance gate: SPDX / REUSE licensing
 		echo "  Fix: add the SPDX-FileCopyrightText and SPDX-License-Identifier lines"; \
 		echo "       to each file listed above."; \
 		exit 1; }
+	@test -n "$(IN_PIPELINE)$(filter verify,$(MAKECMDGOALS))" || { \
+		echo ""; \
+		echo "==> Next: make verify   # the full gate before any push"; }
 
 check-quarto:
 	@set -eo pipefail; \
@@ -174,17 +198,30 @@ doc: sync check-quarto  ## Build the API reference and render the Quarto site in
 	uv run python docs/quartodoc_build.py
 	uv run quartodoc interlinks
 	uv run quarto render
+	@test -n "$(IN_PIPELINE)$(filter verify doc-publish,$(MAKECMDGOALS))" || { \
+		echo ""; \
+		echo "==> Next: preview $(SITE)/index.html locally,"; \
+		echo "    then publish with: make doc-publish   (DRY_RUN=1 to preview the rsync)"; }
 
 doc-publish: doc  ## Render and rsync _site/ to the web server (DRY_RUN=1 to preview)
 	rsync $(RSYNC_FLAGS) $(SITE)/ $(DEPLOY_USER)@$(DEPLOY_HOST):$(DEPLOY_PATH)/
 	@echo "Published: $(DEPLOY_URL)"
+	@test -n "$(IN_PIPELINE)" || { \
+		echo ""; \
+		echo "==> Next: make freeze-commit   # commit any _freeze/ churn the render left"; }
 
 build:  ## Build the wheel and sdist into dist/
 	rm -rf dist
 	uv build
+	@test -n "$(IN_PIPELINE)" || { \
+		echo ""; \
+		echo "==> Next: make publish         # upload dist/ to PyPI (no SBOM step here)"; \
+		echo "    or rehearse first:  make publish-test   (needs [testpypi] in ~/.pypirc)"; }
 
 verify: guard lint test doc  ## Full pre-release gate (replaces the deleted CI workflows)
 	@echo "==> verify: all gates passed"
+	@test -n "$(IN_PIPELINE)" || \
+		echo "==> Next: safe to push - or start a release with: make preflight"
 
 # ---------------------------------------------------------------------------
 # Release - three commands, end to end:
@@ -227,6 +264,15 @@ preflight:  ## Report release readiness: tags, version, unreleased commits, tree
 	fi; \
 	echo ""
 	@$(MAKE) --no-print-directory check-commits ALLOW_UNPARSED=1
+	@set -eo pipefail; \
+	echo ""; \
+	if [ -n "$$(git status --porcelain)" ]; then \
+		echo "==> Next: commit your work first ('make docs-stubs' for a regenerated sidebar),"; \
+		echo "    then re-run: make preflight"; \
+	else \
+		echo "==> Next: pick the version yourself (nothing derives it any more) and stage it:"; \
+		echo "    make release VERSION=X.Y.Z"; \
+	fi
 
 # git-cliff drops commits it cannot parse and exits 0 while doing it - the
 # release still "succeeds" with a changelog that is missing entries. This turns
@@ -270,6 +316,8 @@ docs-stubs:  ## Regenerate the API reference and commit the sidebar if it change
 		git commit -m "docs(api): regenerate the quartodoc reference sidebar" && \
 		echo "==> committed the regenerated sidebar"; \
 	fi
+	@echo ""
+	@echo "==> Next: re-run what sent you here - usually make preflight before a release"
 
 release:  ## Stage a release: make release VERSION=X.Y.Z (bumps + changelog, no commit)
 	@test -n "$(VERSION)" || { \
@@ -284,7 +332,7 @@ release:  ## Stage a release: make release VERSION=X.Y.Z (bumps + changelog, no 
 	@git rev-parse -q --verify "refs/tags/v$(VERSION)" >/dev/null && { \
 		echo "ERROR: tag v$(VERSION) already exists"; exit 1; } || true
 	$(MAKE) --no-print-directory check-commits
-	$(MAKE) verify
+	$(MAKE) verify IN_PIPELINE=1
 	uv run python scripts/update_version.py --set $(VERSION)
 	uv lock
 	uvx git-cliff --tag v$(VERSION) --unreleased --prepend CHANGELOG.md
@@ -297,16 +345,22 @@ release:  ## Stage a release: make release VERSION=X.Y.Z (bumps + changelog, no 
 		exit 1; }
 	@git --no-pager diff --stat
 	@echo ""
-	@echo "==> Review the CHANGELOG section above, then:"
-	@echo "    make ship VERSION=$(VERSION)"
-	@echo "==> To abandon this staged release instead:"
-	@echo "    git checkout -- pyproject.toml CHANGELOG.md uv.lock"
+	@echo "==> Staged $(VERSION) - nothing is committed yet."
+	@echo "==> Next: review the '## [$(VERSION)]' section in CHANGELOG.md (edit it freely), then"
+	@echo "    publish end to end:      make ship VERSION=$(VERSION)"
+	@echo "    rehearse upload first:   make build && make publish-test"
+	@echo "    abandon this release:    git checkout -- pyproject.toml CHANGELOG.md uv.lock"
 
 release-commit:  ## Commit, tag and push the staged release (called by `ship`)
 	@test -n "$(VERSION)" || { echo "ERROR: set VERSION"; exit 1; }
 	git commit -am "chore(release): $(VERSION)"
 	git tag -a "v$(VERSION)" -m "Release $(VERSION)"
 	git push origin $(RELEASE_BRANCH) --follow-tags
+	@test -n "$(IN_PIPELINE)" || { \
+		echo ""; \
+		echo "==> Next: v$(VERSION) is tagged and pushed - do NOT run 'make ship' now,"; \
+		echo "    it would try to commit again. Finish the remaining steps one by one:"; \
+		echo "    make build && make publish && make doc-publish && make freeze-commit"; }
 
 # Recursive $(MAKE) rather than prerequisites: the order here is load-bearing
 # and prerequisite order is not guaranteed under `make -j`. No sbom step - this
@@ -317,17 +371,18 @@ ship: ## Publish a staged release end to end: GitLab tag, then PyPI, then docs
 	@grep -q '^version = "$(VERSION)"$$' pyproject.toml || { \
 		echo "ERROR: pyproject.toml is not at $(VERSION)."; \
 		echo "       Run 'make release VERSION=$(VERSION)' first."; exit 1; }
-	$(MAKE) release-commit VERSION=$(VERSION)
-	$(MAKE) build
-	$(MAKE) publish
-	$(MAKE) doc-publish
-	$(MAKE) freeze-commit
+	$(MAKE) release-commit VERSION=$(VERSION) IN_PIPELINE=1
+	$(MAKE) build IN_PIPELINE=1
+	$(MAKE) publish IN_PIPELINE=1
+	$(MAKE) doc-publish IN_PIPELINE=1
+	$(MAKE) freeze-commit IN_PIPELINE=1
 	@echo ""
 	@echo "==> shipped $(VERSION)"
 	@echo "    GitLab: tag v$(VERSION) on $(RELEASE_BRANCH)"
 	@echo "    PyPI:   https://pypi.org/project/spotoptim/$(VERSION)/"
 	@echo "    Docs:   $(DEPLOY_URL)"
-	@echo "    Optional: make gitlab-release VERSION=$(VERSION)"
+	@echo "==> Next (optional): make gitlab-release VERSION=$(VERSION)"
+	@echo "    attaches the changelog section to the pushed tag as a GitLab Release"
 
 publish:  ## Upload dist/ to PyPI (called by `ship`; token from ~/.pypirc)
 	@test -n "$$TWINE_PASSWORD" || \
@@ -365,9 +420,14 @@ publish:  ## Upload dist/ to PyPI (called by `ship`; token from ~/.pypirc)
 	fi
 	uvx twine check dist/*
 	uvx twine upload dist/*
+	@test -n "$(IN_PIPELINE)" || { \
+		echo ""; \
+		echo "==> Next: make doc-publish     # the re-render puts the new version on the site"; }
 
 publish-test:  ## Rehearse the upload against TestPyPI (needs [testpypi] in ~/.pypirc)
-	TWINE_REPOSITORY=testpypi $(MAKE) publish
+	TWINE_REPOSITORY=testpypi $(MAKE) publish IN_PIPELINE=1
+	@echo ""
+	@echo "==> Next: rehearsal done - the real upload happens inside: make ship VERSION=X.Y.Z"
 
 # Optional: the tag pushed by `release-commit` is what GitLab needs. This only
 # adds a Release object with the changelog section attached, and requires
@@ -381,6 +441,8 @@ gitlab-release:  ## Optional: create a GitLab Release object from the pushed tag
 		rm -f .release-notes.md; exit 1; }
 	glab release create "v$(VERSION)" --notes-file .release-notes.md
 	@rm -f .release-notes.md
+	@echo ""
+	@echo "==> GitLab Release v$(VERSION) created - the release is complete."
 
 # A render refreshes _freeze/ execute-results, and the repo tracks them (there
 # is no CI cache behind that directory). Called by `ship`; a no-op when clean.
@@ -393,6 +455,10 @@ freeze-commit:  ## Commit and push freeze-cache churn left by a render
 		git commit -m "docs: refresh freeze cache after the release render" && \
 		git push origin $(RELEASE_BRANCH); \
 	fi
+	@test -n "$(IN_PIPELINE)" || { \
+		echo ""; \
+		echo "==> Done - the pipeline ends here."; \
+		echo "    Optional: make gitlab-release VERSION=X.Y.Z"; }
 
 clean:  ## Remove build and render artifacts (keeps the committed _freeze cache)
 	rm -rf $(SITE) .quarto dist _environment

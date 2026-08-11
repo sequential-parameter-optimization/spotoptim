@@ -10,7 +10,10 @@ Releases are cut by hand from a developer machine. There is no CI: the
 the gate that the retired GitHub Actions workflows used to provide.
 
 The whole release is three `make` commands. Every git, uv and twine call is
-wrapped by a target — you should never need to type one by hand.
+wrapped by a target — you should never need to type one by hand. Each target
+ends with a `==> Next:` hint naming the typical next command, so the terminal
+walks you through this runbook step by step; a failing gate prints its own
+`Fix:` line instead.
 
 ```sh
 make preflight                  # what is unreleased, and is the tree ready
