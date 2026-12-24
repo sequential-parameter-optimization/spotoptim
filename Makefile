@@ -38,18 +38,13 @@ TWINE_REPOSITORY ?= spotoptim
 # actually produces the published site.
 QUARTO_VERSION := 1.9.38
 
-# Documentation host. Override any of these on the command line, e.g.
-#   make doc-publish DEPLOY_PATH=/home/bartz/public_html/spotoptim-staging
-DEPLOY_USER    ?= bartz
-DEPLOY_HOST    ?= advm1.gm.fh-koeln.de
-DEPLOY_PATH    ?= /home/bartz/public_html/spotoptim
-DEPLOY_URL     ?= https://advm1.gm.fh-koeln.de/~bartz/spotoptim/
+# Documentation host (GitHub Pages branch, pushed locally without Actions).
+GH_PAGES_BRANCH ?= gh-pages
+DEPLOY_URL      ?= https://sequential-parameter-optimization.github.io/spotoptim/
 # ---------------------------------------------------------------------------
 
-RSYNC_FLAGS    := -avz --delete
-ifdef DRY_RUN
-RSYNC_FLAGS    += --dry-run
-endif
+# Set DRY_RUN=1 to preview `make doc-publish` without pushing.
+DRY_RUN        ?=
 
 # Release version, supplied by the maintainer: make release VERSION=3.4.0
 VERSION        ?=
@@ -84,7 +79,7 @@ CONVENTIONAL_RE := ^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|rever
 .DEFAULT_GOAL := help
 .PHONY: help sync test test-fast format lint lint-report guard check-quarto doc \
         doc-publish build verify preflight check-commits docs-stubs release \
-        release-commit ship publish publish-test gitlab-release freeze-commit clean
+        release-commit ship publish publish-test github-release freeze-commit clean
 
 help:  ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
@@ -197,15 +192,29 @@ check-quarto:
 doc: sync check-quarto  ## Build the API reference and render the Quarto site into _site/
 	uv run python docs/quartodoc_build.py
 	uv run quartodoc interlinks
-	uv run quarto render
+	uv run quarto render --no-cache
 	@test -n "$(IN_PIPELINE)$(filter verify doc-publish,$(MAKECMDGOALS))" || { \
 		echo ""; \
 		echo "==> Next: preview $(SITE)/index.html locally,"; \
-		echo "    then publish with: make doc-publish   (DRY_RUN=1 to preview the rsync)"; }
+		echo "    then publish with: make doc-publish   (DRY_RUN=1 to preview the gh-pages push)"; }
 
-doc-publish: doc  ## Render and rsync _site/ to the web server (DRY_RUN=1 to preview)
-	rsync $(RSYNC_FLAGS) $(SITE)/ $(DEPLOY_USER)@$(DEPLOY_HOST):$(DEPLOY_PATH)/
-	@echo "Published: $(DEPLOY_URL)"
+doc-publish: doc  ## Render and push _site/ to the gh-pages branch locally (DRY_RUN=1 to preview)
+	@set -eo pipefail; \
+	touch $(SITE)/.nojekyll; \
+	if [ -n "$(DRY_RUN)" ]; then \
+		echo "DRY_RUN: would publish $(SITE)/ to origin/$(GH_PAGES_BRANCH) ($(DEPLOY_URL))"; \
+		ls -la $(SITE)/; \
+	else \
+		git_dir=$$(git rev-parse --absolute-git-dir); \
+		tmp_index=$$(mktemp -u /tmp/spotoptim-gh-pages.XXXXXX); \
+		trap 'rm -f "$$tmp_index"' EXIT; \
+		GIT_DIR="$$git_dir" GIT_WORK_TREE="$(CURDIR)/$(SITE)" GIT_INDEX_FILE="$$tmp_index" git add -f -A; \
+		tree=$$(GIT_DIR="$$git_dir" GIT_INDEX_FILE="$$tmp_index" git write-tree); \
+		ver=$$(grep -m1 '^version = ' pyproject.toml | cut -d'"' -f2); \
+		commit=$$(git commit-tree "$$tree" -m "docs: publish site for v$$ver"); \
+		git push --force origin "$${commit}:refs/heads/$(GH_PAGES_BRANCH)"; \
+		echo "Published: $(DEPLOY_URL)"; \
+	fi
 	@test -n "$(IN_PIPELINE)" || { \
 		echo ""; \
 		echo "==> Next: make freeze-commit   # commit any _freeze/ churn the render left"; }
@@ -228,7 +237,7 @@ verify: guard lint test doc  ## Full pre-release gate (replaces the deleted CI w
 #
 #   make preflight                 what is unreleased, and is the tree ready
 #   make release VERSION=X.Y.Z     verify + bump + changelog, STOPS for review
-#   make ship VERSION=X.Y.Z        tag -> GitLab -> PyPI -> docs, in that order
+#   make ship VERSION=X.Y.Z        tag -> GitHub -> PyPI -> docs, in that order
 #
 # Everything below wraps the git, uv and twine calls so the maintainer never
 # types them by hand. `ship` is the point of no return: a PyPI version number
@@ -365,7 +374,7 @@ release-commit:  ## Commit, tag and push the staged release (called by `ship`)
 # Recursive $(MAKE) rather than prerequisites: the order here is load-bearing
 # and prerequisite order is not guaranteed under `make -j`. No sbom step - this
 # project does not produce one.
-ship: ## Publish a staged release end to end: GitLab tag, then PyPI, then docs
+ship: ## Publish a staged release end to end: GitHub tag, then PyPI, then docs
 	@test -n "$(VERSION)" || { \
 		echo "ERROR: set VERSION, e.g. make ship VERSION=3.4.0"; exit 1; }
 	@grep -q '^version = "$(VERSION)"$$' pyproject.toml || { \
@@ -378,11 +387,11 @@ ship: ## Publish a staged release end to end: GitLab tag, then PyPI, then docs
 	$(MAKE) freeze-commit IN_PIPELINE=1
 	@echo ""
 	@echo "==> shipped $(VERSION)"
-	@echo "    GitLab: tag v$(VERSION) on $(RELEASE_BRANCH)"
+	@echo "    GitHub: tag v$(VERSION) on $(RELEASE_BRANCH)"
 	@echo "    PyPI:   https://pypi.org/project/spotoptim/$(VERSION)/"
 	@echo "    Docs:   $(DEPLOY_URL)"
-	@echo "==> Next (optional): make gitlab-release VERSION=$(VERSION)"
-	@echo "    attaches the changelog section to the pushed tag as a GitLab Release"
+	@echo "==> Next (optional): make github-release VERSION=$(VERSION)"
+	@echo "    attaches the changelog section to the pushed tag as a GitHub Release"
 
 publish:  ## Upload dist/ to PyPI (called by `ship`; token from ~/.pypirc)
 	@test -n "$$TWINE_PASSWORD" || \
@@ -429,20 +438,20 @@ publish-test:  ## Rehearse the upload against TestPyPI (needs [testpypi] in ~/.p
 	@echo ""
 	@echo "==> Next: rehearsal done - the real upload happens inside: make ship VERSION=X.Y.Z"
 
-# Optional: the tag pushed by `release-commit` is what GitLab needs. This only
+# Optional: the tag pushed by `release-commit` is what GitHub needs. This only
 # adds a Release object with the changelog section attached, and requires
-# `glab auth login --hostname gitlab.git.nrw` once.
-gitlab-release:  ## Optional: create a GitLab Release object from the pushed tag
+# `gh auth login` once.
+github-release:  ## Optional: create a GitHub Release object from the pushed tag
 	@test -n "$(VERSION)" || { echo "ERROR: set VERSION"; exit 1; }
 	@awk '/^## \[$(VERSION)\]/{f=1;print;next} /^## \[/{if(f)exit} f' \
 		CHANGELOG.md > .release-notes.md
 	@test -s .release-notes.md || { \
 		echo "ERROR: no '## [$(VERSION)]' section found in CHANGELOG.md"; \
 		rm -f .release-notes.md; exit 1; }
-	glab release create "v$(VERSION)" --notes-file .release-notes.md
+	gh release create "v$(VERSION)" --title "v$(VERSION)" --notes-file .release-notes.md
 	@rm -f .release-notes.md
 	@echo ""
-	@echo "==> GitLab Release v$(VERSION) created - the release is complete."
+	@echo "==> GitHub Release v$(VERSION) created - the release is complete."
 
 # A render refreshes _freeze/ execute-results, and the repo tracks them (there
 # is no CI cache behind that directory). Called by `ship`; a no-op when clean.
@@ -458,7 +467,7 @@ freeze-commit:  ## Commit and push freeze-cache churn left by a render
 	@test -n "$(IN_PIPELINE)" || { \
 		echo ""; \
 		echo "==> Done - the pipeline ends here."; \
-		echo "    Optional: make gitlab-release VERSION=X.Y.Z"; }
+		echo "    Optional: make github-release VERSION=X.Y.Z"; }
 
 clean:  ## Remove build and render artifacts (keeps the committed _freeze cache)
 	rm -rf $(SITE) .quarto dist _environment

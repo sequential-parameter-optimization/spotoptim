@@ -23,11 +23,11 @@ dependencies = [
 ]
 
 # These ship in the PyPI metadata, so a correction only reaches users from the
-# next release forward; already-published versions keep the dead GitHub URLs.
+# next release forward.
 [project.urls]
-Documentation = "https://advm1.gm.fh-koeln.de/~bartz/spotoptim/"
-Repository = "https://gitlab.git.nrw/thk-f10/spotsevenlab/spotoptim"
-Changelog = "https://gitlab.git.nrw/thk-f10/spotsevenlab/spotoptim/-/blob/main/CHANGELOG.md"
+Documentation = "https://sequential-parameter-optimization.github.io/spotoptim/"
+Repository = "https://github.com/sequential-parameter-optimization/spotoptim"
+Changelog = "https://github.com/sequential-parameter-optimization/spotoptim/blob/main/CHANGELOG.md"
 
 # Default-installed dev tooling (plain `uv sync`). The canonical dev command
 # is `uv sync --extra dev`, whose `dev` extra additionally pulls the runtime

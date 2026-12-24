@@ -22,20 +22,19 @@ interlinks:
 website:
   title: spotoptim
   description: Sequential Parameter Optimization Toolbox in Python
-  site-url: https://advm1.gm.fh-koeln.de/~bartz/spotoptim/
-  repo-url: https://gitlab.git.nrw/thk-f10/spotsevenlab/spotoptim
-  # repo-actions is deliberately absent: Quarto emits GitHub's URL layout
-  # ({repo-url}/edit/{branch}/{file} and {repo-url}/issues/new), which 404s on
-  # GitLab - GitLab needs a `/-/` infix and Quarto offers no setting for it.
+  site-url: https://sequential-parameter-optimization.github.io/spotoptim/
+  repo-url: https://github.com/sequential-parameter-optimization/spotoptim
+  # repo-actions is kept absent to keep the top bar minimal; the navbar icon
+  # links directly to the repository.
   favicon: docs/images/favicon.png
   navbar:
     background: primary
     search: true
     logo: docs/images/spotlogo.png
     right:
-      - icon: git
-        href: https://gitlab.git.nrw/thk-f10/spotsevenlab/spotoptim
-        aria-label: GitLab repository
+      - icon: github
+        href: https://github.com/sequential-parameter-optimization/spotoptim
+        aria-label: GitHub repository
   sidebar:
     style: docked
     search: false

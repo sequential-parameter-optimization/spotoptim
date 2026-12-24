@@ -12,7 +12,7 @@ There is no CI. The `Makefile` at the repository root is the whole pipeline;
 
 ```sh
 # Clone and set up the project venv (managed by uv)
-git clone git@gitlab.git.nrw:thk-f10/spotsevenlab/spotoptim.git
+git clone git@github.com:sequential-parameter-optimization/spotoptim.git
 cd spotoptim
 make sync          # uv sync --extra dev --extra docs
 ```
@@ -26,7 +26,7 @@ make sync          # uv sync --extra dev --extra docs
 | `make lint` | formatting checks (blocking) plus ruff and ty (reported) |
 | `make guard` | REUSE/SPDX licensing compliance |
 | `make doc` | build the API reference and render the site into `_site/` |
-| `make doc-publish` | render, then rsync the site to the web server |
+| `make doc-publish` | render, then push `_site/` locally to `gh-pages` |
 | `make verify` | `guard lint test doc` — run this before every push |
 | `make build` | wheel + sdist into `dist/` |
 | `make release` | stage a release (see [RELEASING.md](RELEASING.md)) |
@@ -67,7 +67,7 @@ open _site/index.html
 > re-executing every document.
 
 Publish with `make doc-publish` (`DRY_RUN=1 make doc-publish` previews the file
-list without writing to the server).
+list without pushing).
 
 ---
 
@@ -211,8 +211,8 @@ def my_function(x: np.ndarray, n: int = 10) -> float:
 ## Branch Strategy
 
 - **`main`** — single branch for development and releases
-- Push directly to `main`, or use short-lived feature branches with merge
-  requests on [GitLab](https://gitlab.git.nrw/thk-f10/spotsevenlab/spotoptim)
+- Push directly to `main`, or use short-lived feature branches with pull
+  requests on [GitHub](https://github.com/sequential-parameter-optimization/spotoptim)
 - Nothing happens automatically on push. Releases are cut by hand with
   `make release VERSION=X.Y.Z`, reviewed, then `make release-commit` — see
   [RELEASING.md](RELEASING.md)

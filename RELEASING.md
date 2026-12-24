@@ -18,7 +18,7 @@ walks you through this runbook step by step; a failing gate prints its own
 ```sh
 make preflight                  # what is unreleased, and is the tree ready
 make release VERSION=3.4.0      # verify + bump + changelog, STOPS for review
-make ship VERSION=3.4.0         # tag -> GitLab -> PyPI -> docs
+make ship VERSION=3.4.0         # tag -> GitHub -> PyPI -> docs
 ```
 
 ## Prerequisites
@@ -26,7 +26,8 @@ make ship VERSION=3.4.0         # tag -> GitLab -> PyPI -> docs
 * `uv` (the whole Python toolchain runs through `uv run` / `uvx`)
 * Quarto CLI — `1.9.38`, the version recorded in the `Makefile` (`make doc`
   warns on a mismatch)
-* An ssh key for `bartz@advm1.gm.fh-koeln.de` (documentation host)
+* SSH push access to `git@github.com:sequential-parameter-optimization/spotoptim.git`
+  (used for releases and pushing rendered docs to the `gh-pages` branch)
 * A PyPI API token in `~/.pypirc`, in a section named after the index-server
   alias — `[spotoptim]` — because that file holds one **project-scoped** token per
   project and twine's default `[pypi]` section does not exist here. The Makefile
@@ -60,12 +61,9 @@ make ship VERSION=3.4.0         # tag -> GitLab -> PyPI -> docs
 Fetches tags, then reports the version in `pyproject.toml`, the latest tag, the
 commits since it, and whether the working tree is clean.
 
-It warns when the version and the latest tag disagree. This repository had **no
-tags at all** after the GitLab migration — semantic-release had pushed them to
-the now-archived GitHub repo, and they did not come across. `v3.3.1` was created
-by hand as the baseline so `git-cliff` has a range to work from. If the warning
-ever fires again, fix the tags before releasing, or the generated changelog
-section will cover the wrong range.
+It warns when the version and the latest tag disagree — that makes `git-cliff`
+generate its section from the wrong commit range. Fix the tags before going
+further.
 
 It also runs `check-commits`, which lists any commit subject `git-cliff` cannot
 parse. Commit your own work before `make release`; the target refuses a dirty
@@ -96,10 +94,11 @@ this is the review step that replaces the automated release notes. Edit
 One target, in this order, stopping at the first failure:
 
 1. `release-commit` — commits `chore(release): X.Y.Z`, creates the annotated tag
-   `vX.Y.Z`, pushes both to GitLab. **The tag on GitLab is the GitLab release.**
+   `vX.Y.Z`, pushes both to GitHub. **The tag on GitHub is the git release.**
 2. `build` — wheel + sdist into `dist/`. This project produces no SBOM.
 3. `publish` — `twine check`, then upload to PyPI
-4. `doc-publish` — re-render and rsync `_site/` to advm1. The documentation
+4. `doc-publish` — re-render and push `_site/` locally to the `gh-pages` branch
+   (served by GitHub Pages without running any CI build). The documentation
    version needs no separate step: `version_config.py` runs as a Quarto
    pre-render hook and reads the version from the installed distribution.
 5. `freeze-commit` — commits and pushes any `_freeze/` churn that render left
@@ -118,11 +117,11 @@ make publish-test
 make ship VERSION=3.4.0         # build reruns; the rehearsal changes nothing
 ```
 
-To add a GitLab Release object with the changelog section attached — optional,
-the tag alone is what GitLab needs:
+To add a GitHub Release object with the changelog section attached — optional,
+the tag alone is what GitHub needs (requires `gh auth login` once):
 
 ```sh
-make gitlab-release VERSION=3.4.0
+make github-release VERSION=3.4.0
 ```
 
 ## When a step fails
@@ -174,8 +173,8 @@ Three things used to let a failing step through:
 
 ## What is no longer produced
 
-The GitLab migration ended several CI-only guarantees. They are gone, not
-relocated, and the documentation should not claim otherwise:
+Moving to a local-only Makefile workflow ended several CI-only guarantees. They
+are gone, not relocated, and the documentation should not claim otherwise:
 
 * **CodeQL** and **OpenSSF Scorecard** scans, and their README badges.
 * **GitLab SAST and Secret Detection.** `.gitlab-ci.yml` pulled in GitLab's

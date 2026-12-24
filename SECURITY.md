@@ -20,13 +20,9 @@ ZIP and must remain installable.
 
 Please do **not** open a public issue for security-related bugs.
 
-Report privately by email to **thomas.bartz-beielstein@th-koeln.de**, or open a
-*confidential* issue on
-[GitLab](https://gitlab.git.nrw/thk-f10/spotsevenlab/spotoptim/-/issues/new)
-(tick "This issue is confidential").
-
-GitHub's Private Security Advisory flow is no longer available: the GitHub
-repository is archived and development moved to GitLab.
+Report privately by email to **thomas.bartz-beielstein@th-koeln.de**, or via
+GitHub's security page at
+<https://github.com/sequential-parameter-optimization/spotoptim/security>.
 
 ### Response process
 
@@ -69,7 +65,7 @@ maintainer's machine, before every push and release:
 it once per clone with
 `uv run pre-commit install --hook-type pre-push --hook-type pre-commit`.
 
-**What is not provided.** The GitLab migration ended several guarantees that
+**What is not provided.** Moving to a local-only Makefile workflow ended several guarantees that
 only existed inside CI. They are gone, not relocated:
 
 * CodeQL scanning and OpenSSF Scorecard reports.

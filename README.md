@@ -13,7 +13,7 @@ Sequential Parameter Optimization Toolbox
 [![PyPI Downloads](https://img.shields.io/pypi/dm/spotoptim)](https://pypi.org/project/spotoptim/)
 [![Total Downloads](https://static.pepy.tech/badge/spotoptim)](https://pepy.tech/project/spotoptim)
 [![License](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue)](LICENSE)
-[![Documentation](https://img.shields.io/badge/docs-advm1-brightgreen)](https://advm1.gm.fh-koeln.de/~bartz/spotoptim/)
+[![Documentation](https://img.shields.io/badge/docs-online-brightgreen)](https://sequential-parameter-optimization.github.io/spotoptim/)
 [![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
 
 Quality assurance runs locally, not in CI: `make verify` (REUSE/SPDX
@@ -29,9 +29,9 @@ push-time hooks are configured in `.pre-commit-config.yaml`. See
 
 ## Documentation
 
- Documentation (API) is available at: [https://advm1.gm.fh-koeln.de/~bartz/spotoptim/](https://advm1.gm.fh-koeln.de/~bartz/spotoptim/)
+ Documentation (API) is available at: [https://sequential-parameter-optimization.github.io/spotoptim/](https://sequential-parameter-optimization.github.io/spotoptim/)
 
- Source: [gitlab.git.nrw/thk-f10/spotsevenlab/spotoptim](https://gitlab.git.nrw/thk-f10/spotsevenlab/spotoptim)
+ Source: [github.com/sequential-parameter-optimization/spotoptim](https://github.com/sequential-parameter-optimization/spotoptim)
 
 ## License
 
@@ -217,7 +217,7 @@ See notebooks/spotoptim_tests.ipynb for interactive examples and API usage demon
 Detailed documentation and tutorials are available in the docs/ directory and on the official documentation site.
 
 - [SPOT Examples](docs/examples.md) - Simple runs and visualization
-- [Step-by-Step Tutorial](https://advm1.gm.fh-koeln.de/~bartz/spotoptim/docs/sequential-parameter-optimization-cookbook.html) - Comprehensive optimization guide
+- [Step-by-Step Tutorial](https://sequential-parameter-optimization.github.io/spotoptim/docs/sequential-parameter-optimization-cookbook.html) - Comprehensive optimization guide
 
 Run the test-based examples:
 ```bash
@@ -231,7 +231,7 @@ See docs/examples.md for more details and additional examples.
 
 ```bash
 # Clone repository
-git clone git@gitlab.git.nrw:thk-f10/spotsevenlab/spotoptim.git
+git clone git@github.com:sequential-parameter-optimization/spotoptim.git
 cd spotoptim
 
 # Install the dev environment
