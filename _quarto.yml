@@ -457,6 +457,38 @@ website:
             contents:
               - text: mo
                 file: docs/reference/mo.qmd
+              - text: mo.mo
+                file: docs/reference/mo.mo.qmd
+              - text: activity_pred
+                file: docs/reference/mo.mo.activity_pred.qmd
+              - text: conversion_pred
+                file: docs/reference/mo.mo.conversion_pred.qmd
+              - text: dtlz1
+                file: docs/reference/mo.mo.dtlz1.qmd
+              - text: dtlz2
+                file: docs/reference/mo.mo.dtlz2.qmd
+              - text: fonseca_fleming
+                file: docs/reference/mo.mo.fonseca_fleming.qmd
+              - text: fun_myer16a
+                file: docs/reference/mo.mo.fun_myer16a.qmd
+              - text: kursawe
+                file: docs/reference/mo.mo.kursawe.qmd
+              - text: mo_conv2_max
+                file: docs/reference/mo.mo.mo_conv2_max.qmd
+              - text: mo_conv2_min
+                file: docs/reference/mo.mo.mo_conv2_min.qmd
+              - text: schaffer_n1
+                file: docs/reference/mo.mo.schaffer_n1.qmd
+              - text: zdt1
+                file: docs/reference/mo.mo.zdt1.qmd
+              - text: zdt2
+                file: docs/reference/mo.mo.zdt2.qmd
+              - text: zdt3
+                file: docs/reference/mo.mo.zdt3.qmd
+              - text: zdt4
+                file: docs/reference/mo.mo.zdt4.qmd
+              - text: zdt6
+                file: docs/reference/mo.mo.zdt6.qmd
               - text: mo.mo_mm
                 file: docs/reference/mo.mo_mm.qmd
               - text: mo_mm_desirability_function
@@ -598,38 +630,6 @@ website:
                 file: docs/reference/function.forr08a.branin.qmd
               - text: onevar
                 file: docs/reference/function.forr08a.onevar.qmd
-              - text: function.mo
-                file: docs/reference/function.mo.qmd
-              - text: activity_pred
-                file: docs/reference/function.mo.activity_pred.qmd
-              - text: conversion_pred
-                file: docs/reference/function.mo.conversion_pred.qmd
-              - text: dtlz1
-                file: docs/reference/function.mo.dtlz1.qmd
-              - text: dtlz2
-                file: docs/reference/function.mo.dtlz2.qmd
-              - text: fonseca_fleming
-                file: docs/reference/function.mo.fonseca_fleming.qmd
-              - text: fun_myer16a
-                file: docs/reference/function.mo.fun_myer16a.qmd
-              - text: kursawe
-                file: docs/reference/function.mo.kursawe.qmd
-              - text: mo_conv2_max
-                file: docs/reference/function.mo.mo_conv2_max.qmd
-              - text: mo_conv2_min
-                file: docs/reference/function.mo.mo_conv2_min.qmd
-              - text: schaffer_n1
-                file: docs/reference/function.mo.schaffer_n1.qmd
-              - text: zdt1
-                file: docs/reference/function.mo.zdt1.qmd
-              - text: zdt2
-                file: docs/reference/function.mo.zdt2.qmd
-              - text: zdt3
-                file: docs/reference/function.mo.zdt3.qmd
-              - text: zdt4
-                file: docs/reference/function.mo.zdt4.qmd
-              - text: zdt6
-                file: docs/reference/function.mo.zdt6.qmd
               - text: function.remote
                 file: docs/reference/function.remote.qmd
               - text: objective_remote
@@ -900,6 +900,22 @@ quartodoc:
     - title: Multi-Objective
       contents:
         - mo
+        - mo.mo
+        - mo.mo.activity_pred
+        - mo.mo.conversion_pred
+        - mo.mo.dtlz1
+        - mo.mo.dtlz2
+        - mo.mo.fonseca_fleming
+        - mo.mo.fun_myer16a
+        - mo.mo.kursawe
+        - mo.mo.mo_conv2_max
+        - mo.mo.mo_conv2_min
+        - mo.mo.schaffer_n1
+        - mo.mo.zdt1
+        - mo.mo.zdt2
+        - mo.mo.zdt3
+        - mo.mo.zdt4
+        - mo.mo.zdt6
         - mo.mo_mm
         - mo.mo_mm.mo_mm_desirability_function
         - mo.mo_mm.mo_mm_desirability_optimizer
@@ -959,22 +975,6 @@ quartodoc:
         - function.forr08a.aerofoilcd
         - function.forr08a.branin
         - function.forr08a.onevar
-        - function.mo
-        - function.mo.activity_pred
-        - function.mo.conversion_pred
-        - function.mo.dtlz1
-        - function.mo.dtlz2
-        - function.mo.fonseca_fleming
-        - function.mo.fun_myer16a
-        - function.mo.kursawe
-        - function.mo.mo_conv2_max
-        - function.mo.mo_conv2_min
-        - function.mo.schaffer_n1
-        - function.mo.zdt1
-        - function.mo.zdt2
-        - function.mo.zdt3
-        - function.mo.zdt4
-        - function.mo.zdt6
         - function.remote
         - function.remote.objective_remote
         - function.so

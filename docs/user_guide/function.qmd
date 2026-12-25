@@ -175,11 +175,11 @@ print(f"Best f(x) : {result.fun:.6f}")
 ## Multi-Objective Functions
 
 Multi-objective functions return arrays of shape `(n_samples, n_objectives)`.
-They live in `spotoptim.function` alongside the single-objective functions.
+They live in `spotoptim.mo` alongside the Pareto and desirability utilities.
 
 ```{python}
 import numpy as np
-from spotoptim.function import fonseca_fleming
+from spotoptim.mo import fonseca_fleming
 
 X = np.array([[0.0, 0.0], [0.5, 0.5], [-1.0, 1.0]])
 y = fonseca_fleming(X)

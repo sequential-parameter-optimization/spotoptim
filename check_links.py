@@ -42,10 +42,10 @@ def print_sections():
         "Utilities": ["utils", "utils.boundaries", "utils.eval", "utils.file", "utils.mapping", "utils.pca", "utils.scaler", "utils.stats"],
         "Data": ["data", "data.base", "data.diabetes"],
         "Exploratory Data Analysis": ["eda", "eda.plots"],
-        "Multi-Objective": ["mo", "mo.mo_mm", "mo.pareto"],
+        "Multi-Objective": ["mo", "mo.mo", "mo.mo_mm", "mo.pareto"],
         "Inspection": ["inspection", "inspection.importance", "inspection.predictions"],
         "Factor Analyzer": ["factor_analyzer", "factor_analyzer.confirmatory_factor_analyzer", "factor_analyzer.factor_analyzer", "factor_analyzer.factor_analyzer_rotator", "factor_analyzer.factor_analyzer_utils"],
-        "Functions": ["function", "function.forr08a", "function.mo", "function.remote", "function.so", "function.torch_objective"],
+        "Functions": ["function", "function.forr08a", "function.remote", "function.so", "function.torch_objective"],
         "Tricands": ["tricands", "tricands.tricands"]
     }
 

@@ -68,7 +68,7 @@ print(f"Pareto front size: {mask.sum()}")
 ## Multi-Objective Test Functions
 
 spotoptim ships with several classical bi-objective test functions in
-`spotoptim.function`. Each accepts an input array of shape
+`spotoptim.mo`. Each accepts an input array of shape
 $(n_\text{samples},\; n_\text{features})$ and returns objectives of shape
 $(n_\text{samples},\; 2)$.
 
@@ -88,7 +88,7 @@ and the full catalogue.
 
 ```{python}
 import numpy as np
-from spotoptim.function import zdt1
+from spotoptim.mo import zdt1
 
 np.random.seed(0)
 X = np.random.rand(50, 30)             # 50 samples, 30 variables
@@ -113,7 +113,7 @@ $$
 ```{python}
 import numpy as np
 import matplotlib.pyplot as plt
-from spotoptim.function import fonseca_fleming
+from spotoptim.mo import fonseca_fleming
 
 np.random.seed(0)
 X = np.random.uniform(-4, 4, size=(500, 3))
@@ -149,7 +149,7 @@ The simplest aggregation is a weighted sum. Here we optimize
 ```{python}
 import numpy as np
 from spotoptim import SpotOptim
-from spotoptim.function import fonseca_fleming
+from spotoptim.mo import fonseca_fleming
 
 fun_mo2so = lambda y: np.sum(y * np.array([0.5, 0.5]), axis=1)
 
@@ -187,7 +187,7 @@ are highlighted and colored by their objective value.
 ```{python}
 import numpy as np
 import matplotlib.pyplot as plt
-from spotoptim.function import fonseca_fleming
+from spotoptim.mo import fonseca_fleming
 from spotoptim.mo.pareto import mo_pareto_optx_plot
 
 np.random.seed(0)

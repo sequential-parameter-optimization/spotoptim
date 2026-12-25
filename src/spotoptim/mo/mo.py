@@ -46,7 +46,7 @@ def zdt1(X) -> np.ndarray:
     Examples:
         Single point evaluation:
 
-        >>> from spotoptim.function.mo import zdt1
+        >>> from spotoptim.mo.mo import zdt1
         >>> import numpy as np
         >>> X = np.array([0.0, 0.0, 0.0])
         >>> result = zdt1(X)
@@ -113,7 +113,7 @@ def zdt2(X) -> np.ndarray:
         - Characteristics: Non-convex, unimodal
 
     Examples:
-        >>> from spotoptim.function.mo import zdt2
+        >>> from spotoptim.mo.mo import zdt2
         >>> import numpy as np
         >>> X = np.array([0.0, 0.0, 0.0])
         >>> result = zdt2(X)
@@ -169,7 +169,7 @@ def zdt3(X) -> np.ndarray:
         - Characteristics: Discontinuous, multimodal
 
     Examples:
-        >>> from spotoptim.function.mo import zdt3
+        >>> from spotoptim.mo.mo import zdt3
         >>> import numpy as np
         >>> X = np.array([0.0, 0.0, 0.0])
         >>> result = zdt3(X)
@@ -225,7 +225,7 @@ def zdt4(X) -> np.ndarray:
         - Characteristics: Multimodal (many local fronts)
 
     Examples:
-        >>> from spotoptim.function.mo import zdt4
+        >>> from spotoptim.mo.mo import zdt4
         >>> import numpy as np
         >>> X = np.array([0.5, 0.0, 0.0])
         >>> result = zdt4(X)
@@ -286,7 +286,7 @@ def zdt6(X) -> np.ndarray:
         - Characteristics: Non-uniform, biased search space
 
     Examples:
-        >>> from spotoptim.function.mo import zdt6
+        >>> from spotoptim.mo.mo import zdt6
         >>> import numpy as np
         >>> X = np.array([0.5, 0.5, 0.5])
         >>> result = zdt6(X)
@@ -342,7 +342,7 @@ def dtlz1(X, n_obj: int = 3) -> np.ndarray:
         - Characteristics: Multimodal, many local fronts
 
     Examples:
-        >>> from spotoptim.function.mo import dtlz1
+        >>> from spotoptim.mo.mo import dtlz1
         >>> import numpy as np
         >>> X = np.array([0.5, 0.5, 0.5, 0.5, 0.5])
         >>> result = dtlz1(X, n_obj=3)
@@ -411,7 +411,7 @@ def dtlz2(X, n_obj: int = 3) -> np.ndarray:
         - Characteristics: Concave, unimodal
 
     Examples:
-        >>> from spotoptim.function.mo import dtlz2
+        >>> from spotoptim.mo.mo import dtlz2
         >>> import numpy as np
         >>> X = np.array([0.5, 0.5, 0.5, 0.5, 0.5])
         >>> result = dtlz2(X, n_obj=3)
@@ -478,7 +478,7 @@ def schaffer_n1(X) -> np.ndarray:
         - Characteristics: Convex, simple, unimodal
 
     Examples:
-        >>> from spotoptim.function.mo import schaffer_n1
+        >>> from spotoptim.mo.mo import schaffer_n1
         >>> import numpy as np
         >>> X = np.array([0.0])
         >>> result = schaffer_n1(X)
@@ -533,7 +533,7 @@ def fonseca_fleming(X) -> np.ndarray:
         - Characteristics: Concave, symmetric
 
     Examples:
-        >>> from spotoptim.function.mo import fonseca_fleming
+        >>> from spotoptim.mo.mo import fonseca_fleming
         >>> import numpy as np
         >>> X = np.array([0.0, 0.0])
         >>> result = fonseca_fleming(X)
@@ -592,7 +592,7 @@ def kursawe(X) -> np.ndarray:
         - Characteristics: Non-convex, disconnected, multimodal
 
     Examples:
-        >>> from spotoptim.function.mo import kursawe
+        >>> from spotoptim.mo.mo import kursawe
         >>> import numpy as np
         >>> X = np.array([0.0, 0.0, 0.0])
         >>> result = kursawe(X)
@@ -659,7 +659,7 @@ def mo_conv2_min(X) -> np.ndarray:
     Examples:
         Single point evaluation:
 
-        >>> from spotoptim.function.mo import mo_conv2_min
+        >>> from spotoptim.mo.mo import mo_conv2_min
         >>> import numpy as np
         >>> X = np.array([0.0, 0.0])
         >>> result = mo_conv2_min(X)
@@ -741,7 +741,7 @@ def mo_conv2_max(X) -> np.ndarray:
     Examples:
         Single point evaluation:
 
-        >>> from spotoptim.function.mo import mo_conv2_max
+        >>> from spotoptim.mo.mo import mo_conv2_max
         >>> import numpy as np
         >>> X = np.array([0.0, 0.0])
         >>> result = mo_conv2_max(X)
@@ -795,7 +795,7 @@ def conversion_pred(X) -> np.ndarray:
 
     Examples:
         >>> import numpy as np
-        >>> from spotoptim.function.mo import conversion_pred
+        >>> from spotoptim.mo.mo import conversion_pred
         >>> # Example input data
         >>> X = np.array([[1, 2, 3], [4, 5, 6]])
         >>> conversion_pred(X)
@@ -828,7 +828,7 @@ def activity_pred(X) -> np.ndarray:
 
     Examples:
         >>> import numpy as np
-        >>> from spotoptim.function.mo import activity_pred
+        >>> from spotoptim.mo.mo import activity_pred
         >>> # Example input data
         >>> X = np.array([[1, 2, 3], [4, 5, 6]])
         >>> activity_pred(X)
@@ -870,7 +870,7 @@ def fun_myer16a(X, fun_control=None) -> np.ndarray:
 
     Examples:
         >>> import numpy as np
-        >>> from spotoptim.function.mo import fun_myer16a
+        >>> from spotoptim.mo.mo import fun_myer16a
         >>> # Example input data
         >>> X = np.array([[1, 2, 3], [4, 5, 6]])
         >>> fun_myer16a(X)

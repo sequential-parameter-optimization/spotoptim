@@ -78,6 +78,7 @@
     - title: "Multi-Objective"
       contents:
         - mo
+        - mo.mo
         - mo.mo_mm
         - mo.pareto
 
@@ -99,7 +100,6 @@
       contents:
         - function
         - function.forr08a
-        - function.mo
         - function.remote
         - function.so
         - function.torch_objective

@@ -5,14 +5,14 @@
 """
 Tests for multi-objective analytical test functions.
 
-This module tests all multi-objective benchmark functions in spotoptim.function.mo,
+This module tests all multi-objective benchmark functions in spotoptim.mo.mo,
 including ZDT, DTLZ, Schaffer, Fonseca-Fleming, and Kursawe functions.
 """
 
 import numpy as np
 import pytest
 
-from spotoptim.function.mo import (
+from spotoptim.mo.mo import (
     dtlz1,
     dtlz2,
     fonseca_fleming,

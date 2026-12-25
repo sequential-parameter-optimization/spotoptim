@@ -65,6 +65,7 @@ website:
       section: Exploratory Data Analysis
     - contents:
       - docs/reference/mo.qmd
+      - docs/reference/mo.mo.qmd
       - docs/reference/mo.mo_mm.qmd
       - docs/reference/mo.pareto.qmd
       section: Multi-Objective
@@ -83,7 +84,6 @@ website:
     - contents:
       - docs/reference/function.qmd
       - docs/reference/function.forr08a.qmd
-      - docs/reference/function.mo.qmd
       - docs/reference/function.remote.qmd
       - docs/reference/function.so.qmd
       - docs/reference/function.torch_objective.qmd

@@ -5,7 +5,7 @@
 import numpy as np
 from sklearn.ensemble import RandomForestRegressor
 from spotdesirability import DOverall, DMax
-from spotoptim.function.mo import mo_conv2_max
+from spotoptim.mo.mo import mo_conv2_max
 from spotoptim.sampling.mm import mmphi_intensive
 from spotoptim.mo.mo_mm import mo_mm_desirability_function
 

@@ -56,7 +56,7 @@ def mo_mm_desirability_function(
         >>> from spotoptim.mo import mo_mm_desirability_function
         >>> from spotdesirability import DOverall, DMax
         >>> import numpy as np
-        >>> from spotoptim.function.mo import mo_conv2_max
+        >>> from spotoptim.mo.mo import mo_conv2_max
         >>> from sklearn.ensemble import RandomForestRegressor
         >>> from spotoptim.sampling.mm import mmphi_intensive
         >>> # X_base in the range [0,1]
@@ -148,7 +148,7 @@ def mo_xy_desirability_plot(
     Examples:
         >>> from spotoptim.mo.mo_mm import mo_xy_desirability_plot
         >>> import numpy as np
-        >>> from spotoptim.function.mo import mo_conv2_max
+        >>> from spotoptim.mo.mo import mo_conv2_max
         >>> from sklearn.ensemble import RandomForestRegressor
         >>> from spotoptim.sampling.mm import mmphi_intensive
         >>> # X_base in the range [0,1]
