@@ -1,3 +1,7 @@
+## 4.0.0 (2026-12-25)
+
+* Fixes errors from spotoptim cookbook 01
+
 
 ## [3.4.0](https://github.com/sequential-parameter-optimization/spotoptim/compare/v3.3.1...v3.4.0) (2026-12-25)
 
