@@ -1,3 +1,17 @@
+
+## [3.4.0](https://github.com/sequential-parameter-optimization/spotoptim/compare/v3.3.1...v3.4.0) (2026-12-25)
+
+
+### Code Refactoring
+
+* **mo:** move function.mo to spotoptim.mo.mo ([94a95e4](https://github.com/sequential-parameter-optimization/spotoptim/commit/94a95e4864231132c7d021a7a9b8f40f76295443))
+
+
+### Documentation
+
+* publish to advm1, move URLs to GitLab, drop retired CI claims ([caba695](https://github.com/sequential-parameter-optimization/spotoptim/commit/caba6958dbfe74f7c7711cda5a1260bd42f320f3))
+* makefile ([ef4f88d](https://github.com/sequential-parameter-optimization/spotoptim/commit/ef4f88d2f285981425bad526d2a838b7ec0eefb0))
+
 ## [3.3.1](https://github.com/sequential-parameter-optimization/spotoptim/compare/v3.3.0...v3.3.1) (2026-07-18)
 
 ### Bug Fixes
