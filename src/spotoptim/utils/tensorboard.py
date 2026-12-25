@@ -185,7 +185,7 @@ def close_tensorboard_writer(optimizer: SpotOptimProtocol) -> None:
             print(
                 f"TensorBoard writer closed. View logs with: tensorboard --logdir={optimizer.tensorboard_path}"
             )
-        del optimizer.tb_writer
+        optimizer.tb_writer = None
 
 
 def init_tensorboard(optimizer: SpotOptimProtocol) -> None:
@@ -197,7 +197,7 @@ def init_tensorboard(optimizer: SpotOptimProtocol) -> None:
     Args:
         optimizer: SpotOptim instance.
     """
-    if optimizer.tensorboard_log and optimizer.tb_writer is None:
+    if optimizer.tensorboard_log and getattr(optimizer, "tb_writer", None) is None:
         if optimizer.tensorboard_path:
             log_dir = optimizer.tensorboard_path
         else:
@@ -220,7 +220,7 @@ def init_tensorboard(optimizer: SpotOptimProtocol) -> None:
             optimizer.config.tensorboard_log = False
             optimizer.tensorboard_log = False
 
-    if optimizer.tb_writer is not None:
+    if getattr(optimizer, "tb_writer", None) is not None:
         for i in range(len(optimizer.y_)):
             write_tensorboard_hparams(optimizer, optimizer.X_[i], optimizer.y_[i])
         write_tensorboard_scalars(optimizer)

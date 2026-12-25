@@ -170,3 +170,42 @@ def aggregate_mean_var(
         y_var[i] = np.var(group_y, ddof=0)
 
     return X_agg, y_mean, y_var
+
+
+def compress_upper_outliers(y: np.ndarray, fence: float = 1.5) -> np.ndarray:
+    """Apply C1-smooth, strictly monotonic upper-tail compression above a Tukey fence.
+
+    Compresses extreme upper-tail spikes (such as hard-constraint death penalties)
+    without distorting the feasible/low-cost region or changing the ordering of
+    any points:
+
+        T(y) = y                                      if y <= u
+        T(y) = u + iqr * log1p((y - u) / iqr)         if y > u
+
+    where ``u = Q75 + fence * IQR``. When ``max(y) <= u`` (no extreme upper
+    outliers), this function is the exact identity. Because ``min(y) <= Q75 <= u``,
+    the incumbent value ``y_best`` is always unchanged in physical scale, keeping
+    EI/PI acquisition thresholds consistent.
+
+    Args:
+        y (ndarray): 1D array of objective values.
+        fence (float): Tukey fence multiplier above Q75. Defaults to 1.5.
+
+    Returns:
+        ndarray: Transformed (or unchanged) 1D array of the same shape.
+    """
+    y = np.asarray(y, dtype=float)
+    if y.size < 4 or not np.all(np.isfinite(y)):
+        return y
+
+    q25, q75 = np.percentile(y, [25, 75])
+    iqr = float(q75 - q25)
+    if iqr <= 1e-12:
+        return y
+
+    u = float(q75 + fence * iqr)
+    if float(np.max(y)) <= u:
+        return y
+
+    excess = np.maximum(0.0, y - u)
+    return np.where(y <= u, y, u + iqr * np.log1p(excess / iqr))

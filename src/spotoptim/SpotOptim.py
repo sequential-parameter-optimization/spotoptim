@@ -68,6 +68,8 @@ class SpotOptimConfig:
             ``None`` to always fit on all points, or a smaller int to bound cost
             further.
         selection_method (str): Method for selecting infill points.
+        compress_outliers (bool): Whether to apply C1-smooth Tukey upper-tail
+            compression before fitting the surrogate. Defaults to ``True``.
         acquisition_failure_strategy (str): Strategy for handling acquisition function failures.
         penalty (bool): Whether to use penalty.
         penalty_val (Optional[float]): Penalty value.
@@ -100,7 +102,7 @@ class SpotOptimConfig:
         from sklearn.gaussian_process.kernels import Matern, ConstantKernel
 
         kernel = ConstantKernel(1.0, (1e-2, 1e12)) * Matern(length_scale=1.0, length_scale_bounds=(1e-4, 1e2), nu=2.5)
-        surrogate = GaussianProcessRegressor(kernel=kernel, n_restarts_optimizer=100)
+        surrogate = GaussianProcessRegressor(kernel=kernel, n_restarts_optimizer=10)
 
         config = SpotOptimConfig(
              bounds=[(0, 1), (0, 1)],
@@ -171,6 +173,7 @@ class SpotOptimConfig:
     n_infill_points: int = 1
     max_surrogate_points: Optional[Union[int, List[int]]] = 300
     selection_method: str = "distant"
+    compress_outliers: bool = True
     acquisition_failure_strategy: str = "random"
     penalty: bool = False
     penalty_val: Optional[float] = None
@@ -291,7 +294,7 @@ class SpotOptim(BaseEstimator):
                 * `from sklearn.gaussian_process import GaussianProcessRegressor`
                 * `from sklearn.gaussian_process.kernels import Matern, ConstantKernel`
                 * `kernel = ConstantKernel(1.0, (1e-2, 1e12)) * Matern(length_scale=1.0, length_scale_bounds=(1e-4, 1e2), nu=2.5)`
-                * `surrogate = GaussianProcessRegressor(kernel=kernel, n_restarts_optimizer=100)`
+                * `surrogate = GaussianProcessRegressor(kernel=kernel, n_restarts_optimizer=10)`
 
             Alternative surrogates can be provided, including SpotOptim's Kriging model,
             Random Forests, or any scikit-learn compatible regressor. See Examples section.
@@ -369,9 +372,15 @@ class SpotOptim(BaseEstimator):
             typical budgets at full quality while bounding GP-fit cost; pass None for all points).
         selection_method (str, optional):
             Method for selecting points when max_surrogate_points is exceeded.
-            Options: 'distant' (Select points that are distant from each other via K-means clustering) or
+            Options: 'distant' (Select the best half of points including the incumbent
+            plus K-means space-filling representatives from the remainder) or
             'best' (Select all points from the cluster with the best mean objective value).
             Defaults to 'distant'.
+        compress_outliers (bool, optional):
+            Whether to apply C1-smooth upper-tail compression above a Tukey fence
+            (``Q75 + 1.5 * IQR``) before fitting the surrogate, preventing extreme
+            penalty spikes from collapsing GP standardization while leaving the
+            feasible/low-cost region and incumbent unchanged. Defaults to ``True``.
         acquisition_failure_strategy (str, optional):
             Strategy for handling acquisition function failures.
             Options: 'random' (space-filling design via Latin Hypercube Sampling)
@@ -459,6 +468,7 @@ class SpotOptim(BaseEstimator):
         warnings_filter (Literal["default", "error", "ignore"]): Filter for warnings during optimization.
         max_surrogate_points (int or None): Maximum number of points for surrogate fitting.
         selection_method (str): Point selection method.
+        compress_outliers (bool): Whether upper-tail outlier compression is enabled before surrogate fitting.
         acquisition_failure_strategy (str): Strategy for handling acquisition failures ('random').
         mean_X (ndarray or None): Aggregated unique design points (if repeats_surrogate > 1).
         mean_y (ndarray or None): Mean y values per design point (if repeats_surrogate > 1).
@@ -750,6 +760,7 @@ class SpotOptim(BaseEstimator):
         n_infill_points: int = 1,
         max_surrogate_points: Optional[Union[int, List[int]]] = 300,
         selection_method: str = "distant",
+        compress_outliers: bool = True,
         acquisition_failure_strategy: str = "random",
         penalty: bool = False,
         penalty_val: Optional[float] = None,
@@ -828,6 +839,7 @@ class SpotOptim(BaseEstimator):
             n_infill_points=n_infill_points,
             max_surrogate_points=max_surrogate_points,
             selection_method=selection_method,
+            compress_outliers=compress_outliers,
             acquisition_failure_strategy=acquisition_failure_strategy,
             penalty=penalty,
             penalty_val=penalty_val,
@@ -1692,7 +1704,7 @@ class SpotOptim(BaseEstimator):
 
             self.surrogate = GaussianProcessRegressor(
                 kernel=kernel,
-                n_restarts_optimizer=100,
+                n_restarts_optimizer=10,
                 normalize_y=True,
                 random_state=self.seed,
                 optimizer=optimizer,
@@ -2154,6 +2166,9 @@ class SpotOptim(BaseEstimator):
             if surrogate_vt is None or surrogate_vt == ["float"]:
                 self.surrogate.var_type = list(self.var_type)
 
+        if getattr(self, "compress_outliers", True):
+            y_fit = _storage.compress_upper_outliers(y_fit)
+
         self.surrogate.fit(X_fit, y_fit)
 
     def fit_scheduler(self) -> None:
@@ -2223,10 +2238,12 @@ class SpotOptim(BaseEstimator):
     def fit_select_distant_points(
         self, X: np.ndarray, y: np.ndarray, k: int
     ) -> Tuple[np.ndarray, np.ndarray]:
-        """Selects k points that are distant from each other using K-means clustering.
-        This method performs K-means clustering to find k clusters, then selects
-        the point closest to each cluster center. This ensures a space-filling
-        subset of points for surrogate model training.
+        """Select k unique points combining the best half with space-filling representatives.
+
+        Always reserves ``max(1, k // 2)`` slots for the lowest-``y`` points
+        (guaranteeing the incumbent ``best_x_`` and top feasible basin remain in
+        the surrogate training subset), then selects the remaining points via
+        K-means clustering on the rest of the dataset without duplicate indices.
 
         Args:
             X (ndarray): Design points, shape (n_samples, n_features).
@@ -2251,17 +2268,33 @@ class SpotOptim(BaseEstimator):
             print(X_sel.shape)
             ```
         """
-        # Perform k-means clustering
-        kmeans = KMeans(n_clusters=k, random_state=0, n_init="auto").fit(X)
+        n_samples = len(X)
+        if k <= 0 or k > n_samples:
+            raise ValueError(f"k={k} must be between 1 and n_samples={n_samples}.")
+        if k == n_samples:
+            return X, y
 
-        # Find the closest point to each cluster center
-        selected_indices = []
-        for center in kmeans.cluster_centers_:
-            distances = np.linalg.norm(X - center, axis=1)
-            closest_idx = np.argmin(distances)
-            selected_indices.append(closest_idx)
+        k_best = max(1, k // 2)
+        best_indices = list(np.argsort(y)[:k_best])
+        chosen = set(best_indices)
 
-        selected_indices = np.array(selected_indices)
+        rem_k = k - k_best
+        if rem_k > 0:
+            rem_mask = np.ones(n_samples, dtype=bool)
+            rem_mask[best_indices] = False
+            rem_idx = np.where(rem_mask)[0]
+            X_rem = X[rem_idx]
+
+            kmeans = KMeans(n_clusters=rem_k, random_state=0, n_init="auto").fit(X_rem)
+            for center in kmeans.cluster_centers_:
+                distances = np.linalg.norm(X_rem - center, axis=1)
+                for local_idx in np.argsort(distances):
+                    orig_idx = int(rem_idx[local_idx])
+                    if orig_idx not in chosen:
+                        chosen.add(orig_idx)
+                        break
+
+        selected_indices = np.array(sorted(chosen))
         return X[selected_indices], y[selected_indices]
 
     def fit_select_best_cluster(
@@ -2507,6 +2540,25 @@ class SpotOptim(BaseEstimator):
     # * optimize_acquisition_func()
     # ====================
 
+    def _reset_run_state(self) -> None:
+        """Reset per-run mutable state and RNG/sampler streams before optimize().
+
+        Ensures repeated ``optimize()`` calls on the same ``SpotOptim`` instance
+        start from the exact same clean state as a freshly constructed instance
+        (respecting any user updates to config attributes such as ``fun`` or
+        ``seed``), without affecting direct calls to ``generate_initial_design()``
+        or internal restarts within a single ``optimize()`` call.
+        """
+        self.state = SpotOptimState()
+        self.rng = np.random.RandomState(self.seed)
+        self.lhs_sampler = LatinHypercube(d=self.n_dim, rng=self.seed)
+        self.objective_names = getattr(
+            self.fun, "objective_names", getattr(self.fun, "metrics", None)
+        )
+        if getattr(self, "_surrogates_list", None) is not None:
+            self.surrogate = self._surrogates_list[0]
+            self._active_max_surrogate_points = self._max_surrogate_points_list[0]
+
     def optimize(self, X0: Optional[np.ndarray] = None) -> OptimizeResult:
         """Run the optimization process. The optimization terminates when either the total function evaluations reach
             `max_iter` (including initial design), or the runtime exceeds max_time minutes. Input/Output spaces are
@@ -2552,12 +2604,14 @@ class SpotOptim(BaseEstimator):
             print("Best value:", result.fun)
             ```
         """
-        # Track results across restarts for final aggregation.
-        self.restarts_results_ = []
-        # Reset patience-based early-stopping counters for this optimize() call.
-        self._restarts_without_improvement = 0
-        self._best_y_before_restart = None
-        self._early_stopped = False
+        initial_seed = self.seed
+        initial_x0 = self.x0.copy() if isinstance(self.x0, np.ndarray) else self.x0
+
+        # Reset per-run state, RNG, LHS sampler, and fun-derived metadata so
+        # repeated optimize() calls on the same instance are independent and
+        # reproducible.
+        self._reset_run_state()
+
         # Capture start time for timeout enforcement.
         timeout_start = time.time()
 
@@ -2565,109 +2619,113 @@ class SpotOptim(BaseEstimator):
         current_X0 = X0
         status = "START"
 
-        while True:
-            # Get best result so far if we have results
-            best_res = (
-                min(self.restarts_results_, key=lambda x: x.fun)
-                if self.restarts_results_
-                else None
-            )
-
-            # Compute injected best value for restarts, then run one optimization cycle.
-            # y0_known_val carries the current global best objective so the next
-            # run can skip re-evaluating that known point when restart injection is on.
-            y0_known_val = (
-                best_res.fun
-                if (
-                    status == "RESTART"
-                    and self.restart_inject_best
-                    and self.restarts_results_
+        try:
+            while True:
+                # Get best result so far if we have results
+                best_res = (
+                    min(self.restarts_results_, key=lambda x: x.fun)
+                    if self.restarts_results_
+                    else None
                 )
-                else None
-            )
 
-            # Calculate remaining budget
-            total_evals_so_far = sum(len(r.y) for r in self.restarts_results_)
-            remaining_iter = self.max_iter - total_evals_so_far
+                # Compute injected best value for restarts, then run one optimization cycle.
+                # y0_known_val carries the current global best objective so the next
+                # run can skip re-evaluating that known point when restart injection is on.
+                y0_known_val = (
+                    best_res.fun
+                    if (
+                        status == "RESTART"
+                        and self.restart_inject_best
+                        and self.restarts_results_
+                    )
+                    else None
+                )
 
-            # If we don't have enough budget for at least initial design (or some minimal amount), stop
-            if remaining_iter < self.n_initial:
-                if self.verbose:
-                    print("Global budget exhausted. Stopping restarts.")
-                break
+                # Calculate remaining budget
+                total_evals_so_far = sum(len(r.y) for r in self.restarts_results_)
+                remaining_iter = self.max_iter - total_evals_so_far
 
-            # Execute one sequential optimization run using the remaining budget.
-            status, result = self.execute_optimization_run(
-                timeout_start,
-                current_X0,
-                y0_known=y0_known_val,
-                max_iter_override=remaining_iter,
-            )
-            self.restarts_results_.append(result)
-
-            if status == "FINISHED":
-                break
-            elif status == "RESTART":
-                # Patience-based early stopping: update the no-improvement counter
-                # and terminate if max_restarts is exceeded. We compare the best
-                # objective value seen across all completed runs against the
-                # snapshot from before the most recent restart.
-                current_best_y = min(r.fun for r in self.restarts_results_)
-                if (
-                    self._best_y_before_restart is None
-                    or current_best_y < self._best_y_before_restart
-                ):
-                    self._best_y_before_restart = current_best_y
-                    self._restarts_without_improvement = 0
-                else:
-                    self._restarts_without_improvement += 1
-
-                if (
-                    self.max_restarts is not None
-                    and self._restarts_without_improvement >= self.max_restarts
-                ):
+                # If we don't have enough budget for at least initial design (or some minimal amount), stop
+                if remaining_iter < self.n_initial:
                     if self.verbose:
-                        print(
-                            f"Early stopping: no improvement for "
-                            f"{self._restarts_without_improvement} consecutive restarts."
-                        )
-                    self._early_stopped = True
+                        print("Global budget exhausted. Stopping restarts.")
                     break
 
-                # Prepare for a clean restart: let get_initial_design() regenerate the full design.
-                current_X0 = None
+                # Execute one sequential optimization run using the remaining budget.
+                status, result = self.execute_optimization_run(
+                    timeout_start,
+                    current_X0,
+                    y0_known=y0_known_val,
+                    max_iter_override=remaining_iter,
+                )
+                self.restarts_results_.append(result)
 
-                # Find the global best result across completed restarts.
-                if self.restarts_results_:
-                    best_res = min(self.restarts_results_, key=lambda r: r.fun)
+                if status == "FINISHED":
+                    break
+                elif status == "RESTART":
+                    # Patience-based early stopping: update the no-improvement counter
+                    # and terminate if max_restarts is exceeded. We compare the best
+                    # objective value seen across all completed runs against the
+                    # snapshot from before the most recent restart.
+                    current_best_y = min(r.fun for r in self.restarts_results_)
+                    if (
+                        self._best_y_before_restart is None
+                        or current_best_y < self._best_y_before_restart
+                    ):
+                        self._best_y_before_restart = current_best_y
+                        self._restarts_without_improvement = 0
+                    else:
+                        self._restarts_without_improvement += 1
 
-                    if self.restart_inject_best:
-                        # Inject the current global best into the next run's initial design.
-                        # Use the pre-string-map numeric encoding (x_encoded) when available:
-                        # best_res.x has factor dims mapped to string labels, which
-                        # validate_x0's `low <= val <= high` bounds check cannot compare
-                        # (UFuncTypeError). x_encoded carries the same full-dim natural-scale
-                        # point with factor dims still as integer codes.
-                        # validate_x0 converts to internal scale so the injected point can be
-                        # mixed with LHS samples.
-                        self.x0 = self.validate_x0(
-                            getattr(best_res, "x_encoded", best_res.x)
-                        )
-                        # Keep current_X0 unset so the initial design is rebuilt around the injected x0.
-                        current_X0 = None
-
+                    if (
+                        self.max_restarts is not None
+                        and self._restarts_without_improvement >= self.max_restarts
+                    ):
                         if self.verbose:
                             print(
-                                f"Restart injection: Using best found point so far as starting point (f(x)={best_res.fun:.6f})."
+                                f"Early stopping: no improvement for "
+                                f"{self._restarts_without_improvement} consecutive restarts."
                             )
+                        self._early_stopped = True
+                        break
 
-                if self.seed is not None:
-                    # Advance the seed between restarts to diversify the LHS.
-                    self.seed += 1
-                # Continue loop
-            else:
-                # Should not happen
-                break
+                    # Prepare for a clean restart: let get_initial_design() regenerate the full design.
+                    current_X0 = None
+
+                    # Find the global best result across completed restarts.
+                    if self.restarts_results_:
+                        best_res = min(self.restarts_results_, key=lambda r: r.fun)
+
+                        if self.restart_inject_best:
+                            # Inject the current global best into the next run's initial design.
+                            # Use the pre-string-map numeric encoding (x_encoded) when available:
+                            # best_res.x has factor dims mapped to string labels, which
+                            # validate_x0's `low <= val <= high` bounds check cannot compare
+                            # (UFuncTypeError). x_encoded carries the same full-dim natural-scale
+                            # point with factor dims still as integer codes.
+                            # validate_x0 converts to internal scale so the injected point can be
+                            # mixed with LHS samples.
+                            self.x0 = self.validate_x0(
+                                getattr(best_res, "x_encoded", best_res.x)
+                            )
+                            # Keep current_X0 unset so the initial design is rebuilt around the injected x0.
+                            current_X0 = None
+
+                            if self.verbose:
+                                print(
+                                    f"Restart injection: Using best found point so far as starting point (f(x)={best_res.fun:.6f})."
+                                )
+
+                    if self.seed is not None:
+                        # Advance the seed between restarts to diversify the LHS.
+                        self.seed += 1
+                    # Continue loop
+                else:
+                    # Should not happen
+                    break
+        finally:
+            self.seed = initial_seed
+            self.x0 = initial_x0
 
         # Return best result
         if not self.restarts_results_:

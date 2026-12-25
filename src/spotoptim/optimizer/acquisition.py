@@ -284,20 +284,64 @@ def optimize_acquisition_de(optimizer: SpotOptimProtocol) -> np.ndarray:
         **prepare_de_kwargs(optimizer, best_X),
     )
 
+    best_local_x = None
+    if best_x is not None and optimizer.bounds is not None:
+        lower = np.array([b[0] for b in optimizer.bounds], dtype=float)
+        upper = np.array([b[1] for b in optimizer.bounds], dtype=float)
+        if (
+            best_x.shape == lower.shape
+            and np.all(np.isfinite(lower))
+            and np.all(np.isfinite(upper))
+        ):
+            span = upper - lower
+            de_val = (
+                float(result.fun)
+                if np.isfinite(getattr(result, "fun", np.nan))
+                else float(optimizer._acquisition_function(result.x))
+            )
+            best_local_val = de_val
+            for scale in (0.05, 0.15, 0.30):
+                x_init = np.clip(
+                    best_x + optimizer.rng.normal(0.0, scale, size=len(best_x)) * span,
+                    lower,
+                    upper,
+                )
+                try:
+                    local_res = minimize(
+                        fun=optimizer._acquisition_function,
+                        x0=x_init,
+                        method="L-BFGS-B",
+                        bounds=optimizer.bounds,
+                        options={"maxiter": 50},
+                    )
+                    if np.all(np.isfinite(local_res.x)) and np.isfinite(local_res.fun):
+                        local_val = float(local_res.fun)
+                        if local_val < best_local_val:
+                            best_local_val = local_val
+                            best_local_x = np.clip(local_res.x, lower, upper)
+                except Exception:
+                    continue
+
     if optimizer.acquisition_fun_return_size > 1:
+        candidates = (
+            [best_local_x, result.x] if best_local_x is not None else [result.x]
+        )
         if population is not None and population_energies is not None:
             sorted_indices = np.argsort(population_energies)
             top_n = min(optimizer.acquisition_fun_return_size, len(sorted_indices))
+            for idx in sorted_indices:
+                if len(candidates) >= top_n:
+                    break
+                cand = population[idx]
+                if not any(
+                    np.allclose(cand, existing, atol=1e-12, rtol=0.0)
+                    for existing in candidates
+                ):
+                    candidates.append(cand)
+        return np.array(candidates[: optimizer.acquisition_fun_return_size])
 
-            candidates = [result.x]
-
-            if top_n > 1:
-                next_indices = sorted_indices[1:top_n]
-                candidates.extend(population[next_indices])
-
-            return np.array(candidates)
-        else:
-            return result.x.reshape(1, -1)
+    if best_local_x is not None:
+        return best_local_x
 
     return result.x
 
