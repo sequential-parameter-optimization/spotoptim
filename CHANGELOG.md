@@ -1,4 +1,12 @@
 
+## [3.5.2](https://github.com/sequential-parameter-optimization/spotoptim/compare/v3.5.1...v3.5.2) (2026-12-26)
+
+
+### Features
+
+* **loggers:** add shared OptimizationLogger protocol with HTML, JSONL, Trackio, and TensorBoard loggers ([dd9efce](https://github.com/sequential-parameter-optimization/spotoptim/commit/dd9efce3421905a537be9981194dc5d6e0659cea))
+
+
 ## [3.5.1](https://github.com/sequential-parameter-optimization/spotoptim/compare/v3.5.0...v3.5.1) (2026-12-26)
 
 
