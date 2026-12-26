@@ -10,9 +10,10 @@ import json
 import os
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, TextIO, Union
+from typing import TYPE_CHECKING, Any, Dict, List, Literal, Optional, TextIO, Union
 
 import numpy as np
+import pandas as pd
 
 from .protocol import BaseLogger, _extract_param_dict, _is_noisy, _to_json_scalar
 
@@ -186,3 +187,33 @@ def load_jsonl(path: Union[str, Path]) -> List[Dict[str, Any]]:
             if stripped:
                 records.append(json.loads(stripped))
     return records
+
+
+def jsonl_to_dataframe(
+    path: Union[str, Path],
+    record_type: Literal["eval", "iteration"] = "eval",
+) -> pd.DataFrame:
+    """Load JSONL events of a given type into a flat ``pandas.DataFrame``.
+
+    Nested ``"x"`` (for ``record_type="eval"``) or ``"best_x"`` (for
+    ``record_type="iteration"``) dictionaries are unpacked into top-level
+    columns.
+
+    Args:
+        path: Path to the ``.jsonl`` file.
+        record_type: Event type to filter (``"eval"`` or ``"iteration"``).
+
+    Returns:
+        DataFrame with one row per matching JSONL record.
+    """
+    rows: List[Dict[str, Any]] = []
+    nested_key = "x" if record_type == "eval" else "best_x"
+    for rec in load_jsonl(path):
+        if rec.get("type") != record_type:
+            continue
+        flat = {k: v for k, v in rec.items() if k != nested_key}
+        nested = rec.get(nested_key)
+        if isinstance(nested, dict):
+            flat.update(nested)
+        rows.append(flat)
+    return pd.DataFrame(rows)

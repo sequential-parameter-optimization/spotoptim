@@ -12,8 +12,10 @@ except importlib.metadata.PackageNotFoundError:
     __version__ = "unknown"
 
 from .loggers import (
+    ConsoleLogger,
     HTMLReportLogger,
     JSONLLogger,
+    NotebookPlotLogger,
     OptimizationLogger,
     TensorBoardLogger,
     TrackioLogger,
@@ -30,6 +32,8 @@ __all__ = [
     "SimpleKriging",
     "tricands",
     "OptimizationLogger",
+    "ConsoleLogger",
+    "NotebookPlotLogger",
     "JSONLLogger",
     "HTMLReportLogger",
     "TrackioLogger",

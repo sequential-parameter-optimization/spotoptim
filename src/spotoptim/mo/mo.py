@@ -878,3 +878,50 @@ def fun_myer16a(X, fun_control=None) -> np.ndarray:
                [ 19.5,  10.5]])
     """
     return np.column_stack((conversion_pred(X), activity_pred(X)))
+
+
+def factor_biobjective(
+    X,
+    levels=("fast", "slow"),
+    shift: float = 2.0,
+    trade_off: float = 0.4,
+) -> np.ndarray:
+    """Mixed continuous + nominal-factor bi-objective benchmark.
+
+    Evaluates two competing quadratic objectives over one continuous dimension
+    ``x`` and one nominal factor column accepting either string labels from
+    ``levels`` or integer codes ``0 .. len(levels) - 1``. Each level index ``k``
+    maps to a trade-off offset ``p = trade_off * k / max(1, len(levels) - 1)``:
+
+        f1(x, level) = x**2 + p
+        f2(x, level) = (x - shift)**2 + (trade_off - p)
+
+    Args:
+        X (array-like): Input array of shape ``(n_samples, 2)`` or ``(2,)``.
+            Column 0 is the continuous variable ``x``; column 1 is the factor
+            label or integer index.
+        levels (sequence of str, optional): Factor level labels. Defaults to
+            ``("fast", "slow")``.
+        shift (float, optional): Offset between the two quadratic minima along
+            ``x``. Defaults to ``2.0``.
+        trade_off (float, optional): Total opposing penalty traded between
+            ``f1`` and ``f2`` across levels. Defaults to ``0.4``.
+
+    Returns:
+        np.ndarray: Objective values of shape ``(n_samples, 2)``.
+    """
+    arr = np.atleast_2d(np.asarray(X, dtype=object))
+    lut = {str(lab): i for i, lab in enumerate(levels)}
+    denom = float(max(1, len(levels) - 1))
+    out = np.zeros((arr.shape[0], 2), dtype=float)
+    for row_idx in range(arr.shape[0]):
+        x0 = float(arr[row_idx, 0])
+        raw_level = arr[row_idx, 1]
+        if isinstance(raw_level, (str, np.str_)):
+            level_idx = lut[str(raw_level)]
+        else:
+            level_idx = int(round(float(raw_level)))
+        penalty = trade_off * (level_idx / denom)
+        out[row_idx, 0] = x0**2 + penalty
+        out[row_idx, 1] = (x0 - shift) ** 2 + (trade_off - penalty)
+    return out

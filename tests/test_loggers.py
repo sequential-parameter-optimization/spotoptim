@@ -402,3 +402,189 @@ class TestLoggerSerialization:
         opt.optimize()
         safe = get_pickle_safe_optimizer(opt, unpickleables="file_io")
         assert safe._loggers is None
+
+
+class TestGeneralizedHelpers:
+    def test_console_logger_iteration_and_improvement(self):
+        import io
+        from spotoptim import ConsoleLogger
+
+        buf_iter = io.StringIO()
+        cl_iter = ConsoleLogger(
+            mode="iteration", every=2, show_best_x=True, stream=buf_iter
+        )
+        assert isinstance(cl_iter, OptimizationLogger)
+        opt = SpotOptim(
+            fun=_sphere,
+            bounds=[(-2, 2), (-2, 2)],
+            n_initial=4,
+            max_iter=8,
+            seed=1,
+            loggers=[cl_iter],
+        )
+        opt.optimize()
+        out_iter = buf_iter.getvalue()
+        assert "step |" in out_iter
+        assert "best_x" in out_iter
+        assert "Done:" in out_iter
+
+        buf_imp = io.StringIO()
+        cl_imp = ConsoleLogger(mode="improvement", show_best_x=True, stream=buf_imp)
+        opt2 = SpotOptim(
+            fun=_sphere,
+            bounds=[(-2, 2), (-2, 2)],
+            n_initial=4,
+            max_iter=8,
+            seed=1,
+            loggers=[cl_imp],
+        )
+        opt2.optimize()
+        assert cl_imp.improvements
+        assert "[new best]" in buf_imp.getvalue()
+        assert "improvements" in buf_imp.getvalue()
+
+        with pytest.raises(ValueError, match="Unsupported mode"):
+            ConsoleLogger(mode="invalid")  # type: ignore[arg-type]
+
+    def test_notebook_plot_logger_mocked_and_fallback(self, monkeypatch):
+        from spotoptim import NotebookPlotLogger
+
+        # Fallback when IPython is unavailable
+        monkeypatch.setitem(sys.modules, "IPython", None)
+        monkeypatch.setitem(sys.modules, "IPython.display", None)
+        nb_fallback = NotebookPlotLogger(every=1)
+        assert isinstance(nb_fallback, OptimizationLogger)
+        opt = SpotOptim(
+            fun=_sphere,
+            bounds=[(-2, 2), (-2, 2)],
+            n_initial=4,
+            max_iter=6,
+            seed=2,
+            loggers=[nb_fallback],
+        )
+        opt.optimize()
+
+        # Mocked IPython display
+        shown = {"clear": 0, "display": 0}
+        fake_ipython = types.ModuleType("IPython")
+        fake_ipython.get_ipython = lambda: None
+        fake_ipython.version_info = (9, 0, 0)
+        fake_display = types.ModuleType("IPython.display")
+        fake_display.clear_output = lambda wait=False: shown.__setitem__(
+            "clear", shown["clear"] + 1
+        )
+        fake_display.display = lambda obj: shown.__setitem__(
+            "display", shown["display"] + 1
+        )
+        monkeypatch.setitem(sys.modules, "IPython", fake_ipython)
+        monkeypatch.setitem(sys.modules, "IPython.display", fake_display)
+
+        opt2 = SpotOptim(
+            fun=_sphere,
+            bounds=[(-2, 2), (-2, 2)],
+            n_initial=4,
+            max_iter=7,
+            seed=3,
+            loggers=[NotebookPlotLogger(log_y=True, every=1, title="Test")],
+        )
+        opt2.optimize()
+        assert shown["clear"] >= 1
+        assert shown["display"] >= 1
+
+    def test_html_helpers_and_snapshots(self, tmp_path: Path):
+        from spotoptim.loggers import has_auto_refresh, load_html_report_data
+
+        out = tmp_path / "snap.html"
+        logger = HTMLReportLogger(path=out, refresh_every=1, auto_refresh_seconds=4)
+        opt = SpotOptim(
+            fun=_sphere,
+            bounds=[(-2, 2), (-2, 2)],
+            n_initial=4,
+            max_iter=7,
+            seed=4,
+            loggers=[logger],
+        )
+        opt.optimize()
+        assert logger.snapshots
+        assert all(s["auto_refresh"] for s in logger.snapshots)
+        assert not has_auto_refresh(out)
+        payload = load_html_report_data(out)
+        assert payload["n_evals"] == len(opt.y_)
+
+    def test_jsonl_to_dataframe(self, tmp_path: Path):
+        from spotoptim.loggers import jsonl_to_dataframe
+
+        out = tmp_path / "df.jsonl"
+        opt = SpotOptim(
+            fun=_sphere,
+            bounds=[(-2, 2), (-2, 2)],
+            var_name=["alpha", "beta"],
+            n_initial=4,
+            max_iter=7,
+            seed=5,
+            loggers=[JSONLLogger(path=out)],
+        )
+        opt.optimize()
+        df_eval = jsonl_to_dataframe(out, record_type="eval")
+        assert len(df_eval) == len(opt.y_)
+        assert {"alpha", "beta", "y"}.issubset(df_eval.columns)
+        df_iter = jsonl_to_dataframe(out, record_type="iteration")
+        assert not df_iter.empty
+        assert {"step", "min_y", "alpha", "beta"}.issubset(df_iter.columns)
+
+    def test_plot_jsonl_runs_modes(self, tmp_path: Path):
+        import matplotlib.pyplot as plt
+        from spotoptim.plot.runs import plot_jsonl_runs
+
+        paths = []
+        for seed in (0, 1):
+            p = tmp_path / f"run_{seed}.jsonl"
+            SpotOptim(
+                fun=_sphere,
+                bounds=[(-2, 2), (-2, 2)],
+                var_name=["x1", "x2"],
+                n_initial=4,
+                max_iter=7,
+                seed=seed,
+                loggers=[JSONLLogger(path=p, clean=True)],
+            ).optimize()
+            paths.append(p)
+
+        for band in ("minmax", "iqr", "std"):
+            fig, axes = plot_jsonl_runs(
+                {"GP": paths},
+                n_initial=4,
+                band=band,
+                design_run=paths[-1],
+                show=False,
+            )
+            assert len(axes) == 2
+            plt.close(fig)
+
+        fig2, ax2 = plot_jsonl_runs(paths, log_y=False, show=False)
+        assert ax2 is not None
+        plt.close(fig2)
+
+        with pytest.raises(ValueError, match="Unsupported band"):
+            plot_jsonl_runs(paths, band="bogus", show=False)  # type: ignore[arg-type]
+
+    def test_factor_biobjective(self):
+        from spotoptim.mo import factor_biobjective
+
+        X_str = np.array([[0.0, "fast"], [2.0, "slow"]], dtype=object)
+        out_str = factor_biobjective(X_str)
+        assert out_str.shape == (2, 2)
+        np.testing.assert_allclose(out_str[0], [0.0, 4.4])
+        np.testing.assert_allclose(out_str[1], [4.4, 0.0])
+
+        X_idx = np.array([[0.0, 0], [2.0, 1]])
+        out_idx = factor_biobjective(X_idx)
+        np.testing.assert_allclose(out_idx, out_str)
+
+        out_custom = factor_biobjective(
+            np.array([[1.0, "a"], [1.0, "b"], [1.0, "c"]], dtype=object),
+            levels=("a", "b", "c"),
+            shift=1.0,
+            trade_off=1.0,
+        )
+        np.testing.assert_allclose(out_custom[1], [1.5, 0.5])
