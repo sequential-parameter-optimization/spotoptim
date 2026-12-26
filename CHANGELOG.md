@@ -1,4 +1,12 @@
 
+## [3.5.3](https://github.com/sequential-parameter-optimization/spotoptim/compare/v3.5.2...v3.5.3) (2026-12-26)
+
+
+### Features
+
+* **loggers:** add ConsoleLogger, NotebookPlotLogger, JSONL/HTML utilities, plot_jsonl_runs, and factor_biobjective ([b795d08](https://github.com/sequential-parameter-optimization/spotoptim/commit/b795d08d1dbdae3274b9d5f7b73b28f5973c6407))
+
+
 ## [3.5.2](https://github.com/sequential-parameter-optimization/spotoptim/compare/v3.5.1...v3.5.2) (2026-12-26)
 
 
