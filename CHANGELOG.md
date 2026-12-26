@@ -1,4 +1,12 @@
 
+## [3.5.1](https://github.com/sequential-parameter-optimization/spotoptim/compare/v3.5.0...v3.5.1) (2026-12-26)
+
+
+### Documentation
+
+* note spotpython successor and fix legacy doctest imports ([64d3433](https://github.com/sequential-parameter-optimization/spotoptim/commit/64d343364828a652c7f1f253aacecdf3f69f4e76))
+
+
 ## [3.5.0](https://github.com/sequential-parameter-optimization/spotoptim/compare/v3.4.0...v3.5.0) (2026-12-25)
 
 ## 4.0.0 (2026-12-25)
