@@ -1,4 +1,7 @@
 
+## [3.5.4](https://github.com/sequential-parameter-optimization/spotoptim/compare/v3.5.3...v3.5.4) (2026-12-26)
+
+
 ## [3.5.3](https://github.com/sequential-parameter-optimization/spotoptim/compare/v3.5.2...v3.5.3) (2026-12-26)
 
 
