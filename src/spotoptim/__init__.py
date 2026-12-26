@@ -11,6 +11,13 @@ try:
 except importlib.metadata.PackageNotFoundError:
     __version__ = "unknown"
 
+from .loggers import (
+    HTMLReportLogger,
+    JSONLLogger,
+    OptimizationLogger,
+    TensorBoardLogger,
+    TrackioLogger,
+)
 from .SpotOptim import SpotOptim, SpotOptimConfig, SpotOptimState
 from .surrogate import Kriging, SimpleKriging
 from .tricands import tricands
@@ -22,4 +29,9 @@ __all__ = [
     "Kriging",
     "SimpleKriging",
     "tricands",
+    "OptimizationLogger",
+    "JSONLLogger",
+    "HTMLReportLogger",
+    "TrackioLogger",
+    "TensorBoardLogger",
 ]

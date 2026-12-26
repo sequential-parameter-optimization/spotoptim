@@ -43,9 +43,9 @@ def get_pickle_safe_optimizer(
         A copy of the optimizer with unpickleable components removed.
     """
     if unpickleables == "file_io":
-        unpickleable_attrs = ["tb_writer"]
+        unpickleable_attrs = ["tb_writer", "_loggers"]
     else:
-        unpickleable_attrs = ["tb_writer", "surrogate", "lhs_sampler"]
+        unpickleable_attrs = ["tb_writer", "_loggers", "surrogate", "lhs_sampler"]
 
     picklable_state = {}
 
@@ -174,6 +174,7 @@ def save_experiment(
         verbosity (int): Verbosity level. Defaults to 0.
     """
     optimizer._close_and_del_tensorboard_writer()
+    optimizer._close_loggers()
 
     optimizer_copy = get_pickle_safe_optimizer(
         optimizer, unpickleables=unpickleables, verbosity=verbosity

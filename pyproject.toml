@@ -63,6 +63,9 @@ stats = [
 remote = [
     "requests>=2.32.3",
 ]
+trackio = [
+    "trackio>=0.2.0",
+]
 all = [
     "spotoptim[torch,viz,stats,remote]",
 ]

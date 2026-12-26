@@ -6,7 +6,8 @@ import numpy as np
 import random
 from functools import partial
 from dataclasses import dataclass, field
-from typing import Callable, Optional, Tuple, List, Any, Dict, Union, Literal
+from typing import Callable, Optional, Tuple, List, Any, Dict, Union, Literal, Sequence
+from pathlib import Path
 from scipy.optimize import OptimizeResult
 from scipy.stats.qmc import LatinHypercube
 from scipy.stats import norm
@@ -349,6 +350,12 @@ class SpotOptim(BaseEstimator):
             empty by the writer); without a path, all subdirectories of the
             default 'runs' folder are removed. Use with caution as this
             permanently deletes the affected log directories. Defaults to False.
+        loggers (sequence of OptimizationLogger, optional):
+            Optional pluggable logger instances implementing
+            ``spotoptim.loggers.OptimizationLogger`` (e.g., ``JSONLLogger``,
+            ``HTMLReportLogger``, ``TrackioLogger``, ``TensorBoardLogger``).
+            Stored outside ``SpotOptimConfig`` so configs remain picklable.
+            Defaults to None.
         fun_mo2so (callable, optional):
             Function to convert multi-objective values to single-objective.
             Takes an array of shape (n_samples, n_objectives) and returns array of shape (n_samples,).
@@ -777,6 +784,7 @@ class SpotOptim(BaseEstimator):
         min_tol_metric: str = "chebyshev",
         prob_surrogate: Optional[List[float]] = None,
         acquisition_optimizer_kwargs: Optional[Dict[str, Any]] = None,
+        loggers: Optional[Sequence[Any]] = None,
         args: Tuple = (),
         kwargs: Optional[Dict[str, Any]] = None,
     ):
@@ -965,6 +973,10 @@ class SpotOptim(BaseEstimator):
 
         # Initialize TensorBoard writer
         self._init_tensorboard_writer()
+
+        # Pluggable loggers (stored on instance, outside SpotOptimConfig)
+        self._loggers: List[Any] = list(loggers) if loggers is not None else []
+        self._loggers_active: bool = False
 
     def __getattr__(self, name):
         """Proxy attribute access to config and state."""
@@ -2618,6 +2630,9 @@ class SpotOptim(BaseEstimator):
         # Initial run state.
         current_X0 = X0
         status = "START"
+        loggers_ended = False
+
+        self._loggers_on_start()
 
         try:
             while True:
@@ -2726,6 +2741,9 @@ class SpotOptim(BaseEstimator):
         finally:
             self.seed = initial_seed
             self.x0 = initial_x0
+            if not loggers_ended and not self.restarts_results_:
+                self._loggers_on_end()
+                loggers_ended = True
 
         # Return best result
         if not self.restarts_results_:
@@ -2769,6 +2787,10 @@ class SpotOptim(BaseEstimator):
                 f"         Iterations: {self.n_iter_}\n"
                 f"         Function evaluations: {len(self.y_)}"
             )
+
+        if not loggers_ended:
+            self._loggers_on_end()
+            loggers_ended = True
 
         return best_result
 
@@ -3292,6 +3314,16 @@ class SpotOptim(BaseEstimator):
         # Log initial design to TensorBoard
         self._init_tensorboard()
 
+        # Notify pluggable loggers (start if called directly outside optimize())
+        started_here = False
+        if self._loggers and not self._loggers_active:
+            self._loggers_on_start()
+            started_here = True
+        if self._loggers:
+            for i in range(len(self.y_)):
+                self._loggers_on_eval(self.X_[i], float(self.y_[i]))
+            self._loggers_on_iteration()
+
         # Determine and report initial best
         self.get_best_xy_initial_design()
 
@@ -3299,7 +3331,11 @@ class SpotOptim(BaseEstimator):
         effective_max_iter = (
             max_iter_override if max_iter_override is not None else self.max_iter
         )
-        return self._run_sequential_loop(timeout_start, effective_max_iter)
+        try:
+            return self._run_sequential_loop(timeout_start, effective_max_iter)
+        finally:
+            if started_here:
+                self._loggers_on_end()
 
     def _initialize_run(
         self, X0: Optional[np.ndarray], y0_known: Optional[float]
@@ -3685,6 +3721,12 @@ class SpotOptim(BaseEstimator):
                 for i in range(len(y_next)):
                     self._write_tensorboard_hparams(x_next_repeated[i], y_next[i])
                 self._write_tensorboard_scalars()
+
+            # Log to pluggable loggers
+            if self._loggers:
+                for i in range(len(y_next)):
+                    self._loggers_on_eval(x_next_repeated[i], float(y_next[i]))
+                self._loggers_on_iteration()
 
             # Update best solution
             self._update_best_main_loop(
@@ -5119,6 +5161,82 @@ class SpotOptim(BaseEstimator):
     def _close_and_del_tensorboard_writer(self) -> None:
         """Close and delete TensorBoard writer to prepare for pickling."""
         _tb.close_and_del_tensorboard_writer(self)
+
+    # ====================
+    # TASK_LOGGERS:
+    # * loggers property
+    # * _loggers_on_start()
+    # * _loggers_on_eval()
+    # * _loggers_on_iteration()
+    # * _loggers_on_end()
+    # * _close_loggers()
+    # * export_report()
+    # ====================
+
+    @property
+    def loggers(self) -> List[Any]:
+        """List of attached pluggable ``OptimizationLogger`` instances."""
+        return self._loggers
+
+    def _loggers_on_start(self) -> None:
+        if not self._loggers:
+            return
+        self._loggers_active = True
+        for logger in self._loggers:
+            logger.on_start(self)
+
+    def _loggers_on_eval(self, X: np.ndarray, y: float) -> None:
+        if not self._loggers:
+            return
+        for logger in self._loggers:
+            logger.on_eval(self, X, y)
+
+    def _loggers_on_iteration(self) -> None:
+        if not self._loggers:
+            return
+        for logger in self._loggers:
+            logger.on_iteration(self)
+
+    def _loggers_on_end(self) -> None:
+        if not self._loggers_active and not self._loggers:
+            return
+        self._loggers_active = False
+        for logger in self._loggers:
+            logger.on_end(self)
+
+    def _close_loggers(self) -> None:
+        """Finalize attached loggers before serialization."""
+        if getattr(self, "_loggers_active", False):
+            self._loggers_on_end()
+        elif getattr(self, "_loggers", None):
+            for logger in self._loggers:
+                if hasattr(logger, "on_end"):
+                    logger.on_end(self)
+
+    def export_report(
+        self,
+        path: Union[str, Path] = "spotoptim_report.html",
+        title: Optional[str] = None,
+        open_browser: bool = False,
+    ) -> Path:
+        """Export a self-contained interactive HTML optimization report.
+
+        Uses only stdlib, NumPy, and SciPy (no PyTorch, TensorBoard, Plotly,
+        or external network resources).
+
+        Args:
+            path: Output path for the HTML report.
+            title: Optional heading for the report.
+            open_browser: If ``True``, open the report in the default browser.
+
+        Returns:
+            Path to the written HTML report file.
+        """
+        from spotoptim.loggers.html_report import render_html_report
+
+        return render_html_report(
+            self, path=path, title=title, open_browser=open_browser
+        )
 
     # ====================
     # TASK_PLOT:

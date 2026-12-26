@@ -124,7 +124,7 @@ def write_tensorboard_scalars(optimizer: SpotOptimProtocol) -> None:
     step = optimizer.counter
     y_last = optimizer.y_[-1]
 
-    if not (optimizer.repeats_initial > 1) or (optimizer.repeats_surrogate > 1):
+    if not (optimizer.repeats_initial > 1 or optimizer.repeats_surrogate > 1):
         optimizer.tb_writer.add_scalars(
             "y_values", {"min": optimizer.min_y, "last": y_last}, step
         )
