@@ -77,7 +77,7 @@ export TWINE_NON_INTERACTIVE := 1
 CONVENTIONAL_RE := ^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-zA-Z0-9_./-]+\))?!?: .+
 
 .DEFAULT_GOAL := help
-.PHONY: help sync test test-fast format lint lint-report guard check-quarto doc \
+.PHONY: help sync deps-audit deps-upgrade test test-fast format lint lint-report guard check-quarto doc \
         doc-publish build verify preflight check-commits docs-stubs release \
         release-commit ship publish publish-test github-release freeze-commit clean
 
@@ -95,6 +95,24 @@ help:  ## Show available targets
 # churn a tracked file and then trip the clean-tree guard in `make release`.
 sync:  ## Install the dev environment (relocks only if pyproject.toml changed)
 	uv sync --extra dev --extra docs
+
+# Replaces GitHub Dependabot security PRs with a local audit/upgrade loop.
+# Audits the full cross-platform uv.lock (all extras + groups), not just what
+# happens to be installed in .venv.
+deps-audit:  ## Audit uv.lock locally for known vulnerabilities (pip-audit)
+	@set -eo pipefail; \
+	tmp_req=$$(mktemp /tmp/spotoptim-req.XXXXXX.txt); \
+	trap 'rm -f "$$tmp_req"' EXIT; \
+	uv export --frozen --no-hashes --all-extras --all-groups --no-emit-project -o "$$tmp_req" --quiet; \
+	uvx pip-audit -r "$$tmp_req" --disable-pip --no-deps
+	@echo ""
+	@echo "==> Next: make deps-upgrade   # if any fixable vulnerability was reported"
+
+deps-upgrade:  ## Refresh uv.lock to latest compatible versions and sync .venv
+	uv lock --upgrade
+	$(MAKE) --no-print-directory sync
+	@echo ""
+	@echo "==> Next: make deps-audit && make verify   # verify before committing uv.lock"
 
 test: sync  ## Run the full test suite with coverage (floor: [tool.coverage.report])
 	uv run pytest tests/ -n auto --tb=short \
