@@ -204,7 +204,7 @@ def cov_to_cor(covariance_matrix) -> np.ndarray:
         numpy.ndarray: A corresponding square matrix of correlation coefficients.
 
     Examples:
-        >>> from spotpython.utils.stats import cov_to_cor
+        >>> from spotoptim.utils.stats import cov_to_cor
         >>> import numpy as np
         >>> cov_matrix = np.array([[1, 0.8], [0.8, 1]])
         >>> cov_to_cor(cov_matrix)
@@ -234,7 +234,7 @@ def partial_correlation(x, method="pearson") -> dict:
         Commun Stat Appl Methods 22, 6 (Nov 2015), 665–674.
 
     Examples:
-        >>> from spotpython.utils.stats import partial_correlation
+        >>> from spotoptim.utils.stats import partial_correlation
         >>> import numpy as np
         >>> import pandas as pd
         >>> data = pd.DataFrame({
@@ -315,7 +315,7 @@ def partial_correlation_test(x, y, z, method="pearson") -> dict:
         Commun Stat Appl Methods 22, 6 (Nov 2015), 665–674.
 
     Examples:
-        >>> from spotpython.utils.stats import pairwise_partial_correlation
+        >>> from spotoptim.utils.stats import pairwise_partial_correlation
         >>> import pandas as pd
         >>> x = [1, 2, 3]
         >>> y = [4, 5, 6]
@@ -419,7 +419,7 @@ def get_all_vars_from_formula(formula) -> list:
         list: A list of variables.
 
     Examples:
-        >>> from spotpython.utils.stats import get_all_vars_from_formula
+        >>> from spotoptim.utils.stats import get_all_vars_from_formula
             get_all_vars_from_formula("y ~ x1 + x2")
                 ['y', 'x1', 'x2']
             get_all_vars_from_formula("y ~ ")
@@ -447,7 +447,7 @@ def fit_all_lm(basic, xlist, data, remove_na=True) -> dict:
             p-values, AIC values, sample size, and the basic model formula.
 
     Examples:
-        >>> from spotpython.utils.stats import fit_all_lm
+        >>> from spotoptim.utils.stats import fit_all_lm
         >>> import pandas as pd
         >>> data = pd.DataFrame({
         >>>     'y': [1, 2, 3],
@@ -584,7 +584,7 @@ def plot_coeff_vs_pvals(
         The Stata Journal, 7(2), 183-196. https://doi.org/10.1177/1536867X0700700203
 
     Examples:
-        >>> from spotpython.utils.stats import plot_coeff_vs_pvals, fit_all_lm
+        >>> from spotoptim.utils.stats import plot_coeff_vs_pvals, fit_all_lm
         >>> import pandas as pd
         >>> data = pd.DataFrame({
         >>>     'y': [1, 2, 3],
@@ -812,7 +812,7 @@ def vif(X, sorted=True) -> pd.DataFrame:
             - "VIF": The Variance Inflation Factor for the feature.
 
     Examples:
-        >>> from spotpython.utils.stats import vif
+        >>> from spotoptim.utils.stats import vif
         >>> import pandas as pd
         >>> data = pd.DataFrame({
         ...     'x1': [1, 2, 3, 4, 5],
@@ -860,7 +860,7 @@ def condition_index(df) -> pd.DataFrame:
             - 'Condition Index': The Condition Index for the eigenvalue.
 
     Examples:
-        >>> from spotpython.utils.stats import condition_index
+        >>> from spotoptim.utils.stats import condition_index
         >>> import pandas as pd
         >>> data = pd.DataFrame({
         ...     'x1': [1, 2, 3, 4, 5],
@@ -914,7 +914,7 @@ def compute_standardized_betas(model, X_encoded, y) -> pd.DataFrame:
         pandas.DataFrame: A DataFrame containing the standardized beta coefficients.
 
     Examples:
-        >>> from spotpython.utils.stats import compute_standardized_betas
+        >>> from spotoptim.utils.stats import compute_standardized_betas
         >>> import pandas as pd
         >>> import statsmodels.api as sm
         >>> data = pd.DataFrame({
@@ -975,7 +975,7 @@ def compute_coefficients_table(model, X_encoded, y, vif_table=None) -> pd.DataFr
             - "VIF"
 
     Examples:
-        >>> from spotpython.utils.stats import compute_coefficients_table
+        >>> from spotoptim.utils.stats import compute_coefficients_table
         >>> import pandas as pd
         >>> import statsmodels.api as sm
         >>> data = pd.DataFrame({

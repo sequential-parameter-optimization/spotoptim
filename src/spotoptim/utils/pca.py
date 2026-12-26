@@ -29,7 +29,7 @@ def get_pca(df, n_components=3) -> tuple:
 
     Examples:
         >>> import pandas as pd
-        >>> from spotpython.utils.pca import get_pca
+        >>> from spotoptim.utils.pca import get_pca
         >>> df = pd.DataFrame({
         ...     "A": [1, 2, 3],
         ...     "B": [4, 5, 6],
@@ -75,7 +75,7 @@ def plot_pca_scree(pca, df_name="", max_scree=None, figsize=(12, 6)) -> None:
         >>> import numpy as np
         >>> from sklearn.decomposition import PCA
         >>> from sklearn.datasets import load_iris
-        >>> from spotpython.utils.pca import plot_pca_scree
+        >>> from spotoptim.utils.pca import plot_pca_scree
         >>>
         >>> # Load iris dataset
         >>> iris = load_iris()
@@ -135,7 +135,7 @@ def plot_pca1vs2(pca, pca_data, df_name="", figsize=(12, 6)) -> None:
         >>> import numpy as np
         >>> from sklearn.decomposition import PCA
         >>> from sklearn.datasets import load_iris
-        >>> from spotpython.utils.pca import plot_pca1vs2
+        >>> from spotoptim.utils.pca import plot_pca1vs2
         >>>
         >>> # Load and prepare the iris dataset
         >>> iris = load_iris()
@@ -196,7 +196,7 @@ def get_pca_topk(pca, feature_names, k=10) -> tuple:
         >>> import numpy as np
         >>> from sklearn.decomposition import PCA
         >>> from sklearn.datasets import load_iris
-        >>> from spotpython.utils.pca import get_pca_topk
+        >>> from spotoptim.utils.pca import get_pca_topk
         >>>
         >>> # Load and prepare the iris dataset
         >>> iris = load_iris()
@@ -250,7 +250,7 @@ def get_loading_scores(pca, feature_names) -> pd.DataFrame:
     Example:
         >>> from sklearn.decomposition import PCA
         >>> from sklearn.datasets import load_iris
-        >>> from spotpython.utils.pca import print_loading_scores,
+        >>> from spotoptim.utils.pca import print_loading_scores,
         >>>
         >>> # Load and prepare iris dataset
         >>> iris = load_iris()
@@ -292,7 +292,7 @@ def plot_loading_scores(loading_scores, figsize=(12, 8)) -> None:
     Example:
         >>> from sklearn.decomposition import PCA
         >>> from sklearn.datasets import load_iris
-        >>> from spotpython.utils.pca import print_loading_scores, plot_loading_scores
+        >>> from spotoptim.utils.pca import print_loading_scores, plot_loading_scores
         >>>
         >>> # Load and prepare iris dataset
         >>> iris = load_iris()

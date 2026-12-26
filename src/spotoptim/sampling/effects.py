@@ -118,32 +118,25 @@ def _screening(X, fun, xi, p, labels, bounds=None) -> tuple:
 
     Examples:
         >>> import numpy as np
-            from spotpython.utils.effects import screening, screeningplan
-            from spotpython.fun.objectivefunctions import Analytical
-            fun = Analytical()
+            from spotoptim.sampling.effects import screening_print, screeningplan
+            from spotoptim.function.so import wingwt
             k = 10
             p = 10
             xi = 1
             r = 25
             X = screeningplan(k=k, p=p, xi=xi, r=r)  # shape (r x (k+1), k)
-            # Provide real-world bounds from the wing weight docs (2 x 10).
-            value_range = np.array([
-                [150, 220,   6, -10, 16, 0.5, 0.08, 2.5, 1700, 0.025],
-                [200, 300,  10,  10, 45, 1.0, 0.18, 6.0, 2500, 0.08 ],
-            ])
+            # Wing weight expects inputs in the unit cube [0, 1]^10.
             labels = [
                 "S_W", "W_fw", "A", "Lambda",
                 "q",   "lambda", "tc", "N_z",
                 "W_dg", "W_p"
             ]
-            screening(
+            screening_print(
                 X=X,
-                fun=fun.fun_wingwt,
-                bounds=value_range,
+                fun=wingwt,
                 xi=xi,
                 p=p,
                 labels=labels,
-                print=False,
             )
     """
     k = X.shape[1]
@@ -200,32 +193,25 @@ def screening_print(X, fun, xi, p, labels, bounds=None) -> pd.DataFrame:
 
     Examples:
         >>> import numpy as np
-            from spotpython.utils.effects import screening, screeningplan
-            from spotpython.fun.objectivefunctions import Analytical
-            fun = Analytical()
+            from spotoptim.sampling.effects import screening_print, screeningplan
+            from spotoptim.function.so import wingwt
             k = 10
             p = 10
             xi = 1
             r = 25
             X = screeningplan(k=k, p=p, xi=xi, r=r)  # shape (r x (k+1), k)
-            # Provide real-world bounds from the wing weight docs (2 x 10).
-            value_range = np.array([
-                [150, 220,   6, -10, 16, 0.5, 0.08, 2.5, 1700, 0.025],
-                [200, 300,  10,  10, 45, 1.0, 0.18, 6.0, 2500, 0.08 ],
-            ])
+            # Wing weight expects inputs in the unit cube [0, 1]^10.
             labels = [
                 "S_W", "W_fw", "A", "Lambda",
                 "q",   "lambda", "tc", "N_z",
                 "W_dg", "W_p"
             ]
-            screening(
+            screening_print(
                 X=X,
-                fun=fun.fun_wingwt,
-                bounds=value_range,
+                fun=wingwt,
                 xi=xi,
                 p=p,
                 labels=labels,
-                print=False,
             )
     """
     sm, ssd = _screening(X=X, fun=fun, xi=xi, p=p, labels=labels, bounds=bounds)
@@ -266,32 +252,25 @@ def screening_plot(X, fun, xi, p, labels, bounds=None, show=True) -> None:
 
     Examples:
         >>> import numpy as np
-            from spotpython.utils.effects import screening, screeningplan
-            from spotpython.fun.objectivefunctions import Analytical
-            fun = Analytical()
+            from spotoptim.sampling.effects import screening_plot, screeningplan
+            from spotoptim.function.so import wingwt
             k = 10
             p = 10
             xi = 1
             r = 25
             X = screeningplan(k=k, p=p, xi=xi, r=r)  # shape (r x (k+1), k)
-            # Provide real-world bounds from the wing weight docs (2 x 10).
-            value_range = np.array([
-                [150, 220,   6, -10, 16, 0.5, 0.08, 2.5, 1700, 0.025],
-                [200, 300,  10,  10, 45, 1.0, 0.18, 6.0, 2500, 0.08 ],
-            ])
+            # Wing weight expects inputs in the unit cube [0, 1]^10.
             labels = [
                 "S_W", "W_fw", "A", "Lambda",
                 "q",   "lambda", "tc", "N_z",
                 "W_dg", "W_p"
             ]
-            screening(
+            screening_plot(
                 X=X,
-                fun=fun.fun_wingwt,
-                bounds=value_range,
+                fun=wingwt,
                 xi=xi,
                 p=p,
                 labels=labels,
-                print=False,
             )
     """
     try:
@@ -341,7 +320,7 @@ def plot_all_partial_dependence(
         None
 
     Examples:
-        >>> form spotpython.utils.effects import plot_all_partial_dependence
+        >>> from spotoptim.sampling.effects import plot_all_partial_dependence
         >>> from sklearn.datasets import load_boston
         >>> import pandas as pd
         >>> data = load_boston()

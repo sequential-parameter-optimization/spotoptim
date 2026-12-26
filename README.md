@@ -26,6 +26,8 @@ push-time hooks are configured in `.pre-commit-config.yaml`. See
 
 `spotoptim` is a Python toolbox for Sequential Parameter Optimization (SPO), designed for robust and efficient optimization of expensive-to-evaluate functions.
 
+`spotoptim` is the actively maintained successor to the archived [`spotpython`](https://github.com/sequential-parameter-optimization/spotPython) package. If you are migrating from `spotpython` or the legacy *Hyperparameter-Tuning-Cookbook*, see the [Sequential Parameter Optimization Cookbook](https://sequential-parameter-optimization.github.io/spotoptim-cookbook/) and the [API Documentation](https://sequential-parameter-optimization.github.io/spotoptim/).
+
 
 ## Documentation
 

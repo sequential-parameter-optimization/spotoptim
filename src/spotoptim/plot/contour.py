@@ -39,9 +39,8 @@ def simple_contour(
     Examples:
         >>> import matplotlib.pyplot as plt
             import numpy as np
-            # from spotpython.fun.objectivefunctions import analytical
-            # fun = analytical().fun_branin
-            # simple_contour(fun=fun, n_levels=30, min_x=-5, max_x=10, min_y=0, max_y=15)
+            # from spotoptim.function.forr08a import branin
+            # simple_contour(fun=branin, n_levels=30, min_x=0, max_x=1, min_y=0, max_y=1)
 
     """
     XX, YY = np.meshgrid(

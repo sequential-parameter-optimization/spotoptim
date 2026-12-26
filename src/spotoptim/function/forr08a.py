@@ -25,7 +25,7 @@ def onevar(x: np.ndarray) -> np.ndarray:
 
     Examples:
         >>> import numpy as np
-        >>> from spotpython.surrogate.functions.forr08a import onevar
+        >>> from spotoptim.function.forr08a import onevar
         >>> # Single input
         >>> print(onevar(np.array([0.5])))
         [0.9093]
@@ -70,7 +70,7 @@ def branin(x: np.ndarray) -> np.ndarray:
 
     Examples:
         >>> import numpy as np
-        >>> from spotpython.surrogate.functions.forr08a import branin
+        >>> from spotoptim.function.forr08a import branin
         >>> # Single input
         >>> print(branin(np.array([[0.5, 0.5]])))
         [26.63]
@@ -130,7 +130,7 @@ def aerofoilcd(X: np.ndarray) -> np.ndarray:
         ValueError: If any value in X is outside the range [0, 1].
 
     Examples:
-        >>> from spotpython.surrogate.functions.forr08a import aerofoilcd
+        >>> from spotoptim.function.forr08a import aerofoilcd
         >>> X = np.array([0.5, 0.75])
         >>> aerofoilcd(X)
         array([0.029975, 0.033375])

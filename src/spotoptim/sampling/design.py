@@ -373,7 +373,7 @@ def fullfactorial(q, Edges=1) -> np.ndarray:
         <http://www.gnu.org/licenses/>."
 
     Examples:
-        >>> from spotpython.utils.sampling import fullfactorial
+        >>> from spotoptim.sampling.design import fullfactorial
         >>> q = [3, 2]
         >>> X = fullfactorial(q, Edges=0)
         >>> print(X)
