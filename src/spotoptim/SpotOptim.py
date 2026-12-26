@@ -2104,7 +2104,7 @@ class SpotOptim(BaseEstimator):
 
         # If dimension reduction is active, reduce x0 to non-fixed dimensions
         if self.red_dim:
-            x0_transformed = x0_transformed[~self.ident]
+            x0_transformed = self.to_red_dim(x0_transformed)
 
         if self.verbose:
             print("Starting point x0 validated and processed successfully.")

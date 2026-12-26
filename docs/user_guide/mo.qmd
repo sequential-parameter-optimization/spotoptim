@@ -1,6 +1,7 @@
 ---
 title: "Multi-Objective Optimization"
 description: "Pareto fronts, desirability functions, and multi-objective test problems."
+jupyter: spotoptim
 ---
 
 spotoptim supports **multi-objective optimization** through Pareto

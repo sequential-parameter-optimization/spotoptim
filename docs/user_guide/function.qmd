@@ -1,6 +1,7 @@
 ---
 title: "Built-in Test Functions"
 description: "Analytical objective functions for benchmarking, testing, and learning spotoptim."
+jupyter: spotoptim
 ---
 
 spotoptim ships with a collection of well-known test functions for

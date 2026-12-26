@@ -9,6 +9,7 @@ project:
 execute:
   enabled: true
   freeze: auto
+jupyter: spotoptim
 filters:
   - docs/interlinks.lua
 interlinks:

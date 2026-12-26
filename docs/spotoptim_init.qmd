@@ -1,6 +1,7 @@
 ---
 title: "SpotOptim: `__init__()` method"
 description: "Step-by-step walkthrough of every action performed by SpotOptim.__init__(), with executable examples validated by pytest."
+jupyter: spotoptim
 ---
 
 This document explains every step performed inside `SpotOptim.__init__()` in
@@ -11,7 +12,7 @@ validated by a corresponding pytest in `tests/`.
 Run all related tests with:
 
 ```bash
-uv run pytest tests/test_spotoptim_deep.py tests/test_validate_x0.py tests/test_transform_bounds.py -v
+uv run pytest tests/test_spotoptim_deep.py tests/test_validate_x0.py tests/test_transform_bounds.py tests/test_n_initial_warning.py tests/test_init_surrogate.py tests/test_factor_variables.py tests/test_loggers.py -v
 ```
 
 ---
@@ -27,6 +28,12 @@ The default value is `"ignore"`, which suppresses deprecation and runtime
 warnings from third-party libraries during optimization.
 Accepted values are any string accepted by `warnings.filterwarnings`:
 `"ignore"`, `"always"`, `"error"`, `"once"`, etc.
+
+Note that two later configuration warnings — the cold-start design size
+warning (`n_initial < 2 * n_dim`, Step 12) and the factor–surrogate
+compatibility warning (Step 22) — intentionally use a nested
+`warnings.catch_warnings()` context with `warnings.simplefilter("always")` so
+they remain visible even under the default `warnings_filter="ignore"`.
 
 ```{python}
 import warnings
@@ -50,7 +57,8 @@ self.eps = np.sqrt(np.spacing(1))
 `1.49e-8` for IEEE 754 double precision.
 It is used throughout the class as a tolerance for floating-point comparisons,
 for example, when checking whether a starting point `x0` matches a fixed bound
-or when evaluating the `tolerance_x` stopping criterion.
+(`np.isclose(..., atol=self.eps)`) and as the default value of `tolerance_x`
+for duplicate-point detection.
 `np.spacing(1)` returns the smallest representable difference from 1.0
 (equivalent to `np.finfo(float).eps`).
 
@@ -75,12 +83,17 @@ if tolerance_x is None:
 ```
 
 If the user does not supply `tolerance_x`, it defaults to `self.eps`.
-`tolerance_x` controls the minimum required improvement in the decision variable
-space to keep the optimizer running: if consecutive best points are closer
-than `tolerance_x` (measured by `min_tol_metric`, default `"chebyshev"`),
-the run is considered converged.
+`tolerance_x` sets the minimum allowed distance (measured by `min_tol_metric`,
+default `"chebyshev"`) between a proposed candidate point and already-evaluated
+points during duplicate filtering (`select_new()`).
+Candidates closer than `tolerance_x` to an existing point are treated as
+duplicates rather than re-evaluated.
 
 ```{python}
+import numpy as np
+from spotoptim import SpotOptim
+from spotoptim.function import sphere
+
 opt_default = SpotOptim(fun=sphere, bounds=[(-5, 5)])
 print(f"tolerance_x (default): {opt_default.tolerance_x:.6e}")
 assert np.isclose(opt_default.tolerance_x, np.sqrt(np.spacing(1)))
@@ -98,6 +111,10 @@ print("tolerance_x check passed.")
 ```python
 if bounds is None:
     bounds = getattr(fun, "bounds", None)
+    if bounds is None:
+        raise ValueError(
+            "Bounds must be provided either as an argument or via the objective function."
+        )
 if var_type is None:
     var_type = getattr(fun, "var_type", None)
 if var_name is None:
@@ -121,9 +138,10 @@ remain `None`; downstream steps supply their own defaults when needed.
 ```{python}
 import numpy as np
 from spotoptim import SpotOptim
+from spotoptim.function import sphere
 
 class AnnotatedFun:
-    bounds = [(-3, 3), (-3, 3)]
+    bounds = [(1, 100), (-3, 3)]
     var_name = ["alpha", "beta"]
     var_type = ["float", "float"]
     var_trans = ["log10", None]
@@ -133,11 +151,24 @@ class AnnotatedFun:
         return np.sum(X**2, axis=1)
 
 fun = AnnotatedFun()
-opt = SpotOptim(fun=fun, bounds=fun.bounds)
+# Omit bounds and metadata kwargs so __init__ infers them from `fun`
+opt = SpotOptim(fun=fun)
 
-print(f"var_name : {opt.var_name}")
-print(f"var_type : {opt.var_type}")
+print(f"bounds    : {opt._original_bounds}")
+print(f"var_name  : {opt.var_name}")
+print(f"var_type  : {opt.var_type}")
+print(f"var_trans : {opt.var_trans}")
+assert opt._original_bounds == [(1, 100), (-3, 3)]
 assert opt.var_name == ["alpha", "beta"]
+assert opt.var_type == ["float", "float"]
+assert opt.var_trans == ["log10", None]
+
+# Missing bounds on an unannotated function raises ValueError
+try:
+    SpotOptim(fun=sphere)
+    raise AssertionError("Expected ValueError was not raised")
+except ValueError as e:
+    print(f"Caught expected error: {e}")
 print("Parameter inference check passed.")
 ```
 
@@ -155,8 +186,10 @@ if acquisition_optimizer_kwargs is None:
 Two checks run before the configuration object is assembled. `max_iter`
 must be at least `n_initial` because the total budget must accommodate the
 initial design. When `acquisition_optimizer_kwargs` is not supplied it
-is initialised to `{"maxiter": 10000, "gtol": 1e-9}`, providing tight
-convergence tolerances for the default differential-evolution run.
+is initialized to `{"maxiter": 10000, "gtol": 1e-9}`. These keyword arguments
+are forwarded to both the acquisition function optimizer and the default GPR
+hyperparameter optimizer (`gpr_minimize_wrapper`, which uses L-BFGS-B and
+consumes `gtol`).
 
 ```{python}
 from spotoptim import SpotOptim
@@ -190,15 +223,21 @@ self.config = SpotOptimConfig(
 )
 ```
 
-All constructor arguments are stored in a `SpotOptimConfig` dataclass-like
-object assigned to `self.config`.
-`SpotOptim` uses a `__getattr__` proxy so that every field in `config` is also
-accessible directly on the `SpotOptim` instance — for example,
-`opt.n_initial` reads from `opt.config.n_initial`.
-`acquisition` is normalized to lowercase inside the config.
+Nearly all constructor arguments are stored in a `SpotOptimConfig` `@dataclass`
+assigned to `self.config`.
+Two arguments are deliberately kept *outside* `SpotOptimConfig` and stored
+directly on the `SpotOptim` instance so configs remain picklable: `fun`
+(Step 8) and `loggers` (Step 25).
+Inside `SpotOptimConfig.__post_init__`, `kwargs=None` is normalized to `{}`.
 
-Storing parameters in a separate object makes serialization and parameter
-inspection straightforward.
+`SpotOptim` implements `__getattr__`, `__setattr__`, and `__dir__` proxies so
+that every field in `self.config` (and `self.state`) can be read, written, and
+discovered directly on the `SpotOptim` instance — for example,
+`opt.n_initial` reads from `opt.config.n_initial`.
+`acquisition` is normalized to lowercase when passed into `SpotOptimConfig`.
+
+Storing configuration in a separate `@dataclass` makes serialization and
+parameter inspection straightforward.
 
 ```{python}
 from spotoptim import SpotOptim
@@ -218,6 +257,9 @@ print(f"acquisition  : {opt.acquisition}")   # proxy via __getattr__
 print(f"seed         : {opt.seed}")
 assert opt.acquisition == "ei"    # normalized to lowercase
 assert opt.n_initial == 10
+assert opt.config.kwargs == {}
+assert not hasattr(opt.config, "fun")
+assert not hasattr(opt.config, "loggers")
 print("Config construction check passed.")
 ```
 
@@ -229,12 +271,15 @@ print("Config construction check passed.")
 self.state = SpotOptimState()
 ```
 
-`SpotOptimState` holds all mutable runtime state that changes during
-optimization: evaluated points `X_`, function values `y_`, the current best
-solution `best_x_`, `best_y_`, iteration counters, and similar fields.
-It starts empty and is populated once `optimize()` is called.
+`SpotOptimState` is a `@dataclass` holding all mutable runtime state that
+changes during optimization: evaluated points `X_`, function values `y_`, the
+current best solution `best_x_`, `best_y_`, iteration counters, noise
+statistics, restart history, and early-stopping flags.
+Its fields start initialized to `None`, `0`, `False`, or empty lists and are
+populated once `optimize()` is called.
 
-Like `config`, its attributes are accessible directly via `__getattr__`.
+Like `config`, its attributes are accessible directly via `__getattr__` and
+writable via `__setattr__`.
 
 ```{python}
 from spotoptim import SpotOptim
@@ -242,8 +287,9 @@ from spotoptim.function import sphere
 
 opt = SpotOptim(fun=sphere, bounds=[(-5, 5)])
 print(f"state type: {type(opt.state).__name__}")
-# Before optimizing, X_ and y_ do not exist yet
-assert not hasattr(opt.state, "X_") or opt.state.X_ is None or True
+assert opt.state.X_ is None
+assert opt.state.y_ is None
+assert opt.state.n_iter_ == 0
 print("State construction check passed.")
 ```
 
@@ -266,6 +312,7 @@ If neither attribute exists, `objective_names` is `None`.
 The visualization module reads `optimizer.objective_names` to label plot axes.
 
 ```{python}
+import numpy as np
 from spotoptim import SpotOptim
 from spotoptim.function import sphere
 
@@ -278,12 +325,21 @@ assert opt.objective_names is None
 class MetricFun:
     objective_names = ["loss"]
     def __call__(self, X):
-        import numpy as np
         return np.sum(np.atleast_2d(X)**2, axis=1)
 
 opt2 = SpotOptim(fun=MetricFun(), bounds=[(-5, 5)])
 print(f"objective_names (annotated): {opt2.objective_names}")
 assert opt2.objective_names == ["loss"]
+
+# Fallback to .metrics attribute
+class FallbackMetricFun:
+    metrics = ["val_loss", "latency"]
+    def __call__(self, X):
+        return np.sum(np.atleast_2d(X)**2, axis=1)
+
+opt3 = SpotOptim(fun=FallbackMetricFun(), bounds=[(-5, 5)])
+print(f"objective_names (metrics fallback): {opt3.objective_names}")
+assert opt3.objective_names == ["val_loss", "latency"]
 print("objective_names check passed.")
 ```
 
@@ -301,9 +357,11 @@ stored as `self.rng`.
 It is used internally wherever random choices are needed (e.g., surrogate
 selection probabilities).
 
-`set_seed()` then calls `random.seed(self.seed)` and `np.random.seed(self.seed)`
-to seed Python's global and NumPy's global generators, providing a
-reproducibility guarantee across the full call stack.
+`set_seed()` runs only when `self.seed is not None`.
+It calls `random.seed(self.seed)` and `np.random.seed(self.seed)` to seed
+Python's and NumPy's global generators, and if `"torch"` is already imported
+in `sys.modules`, it also seeds PyTorch's CPU and CUDA generators (avoiding an
+eager PyTorch import for non-PyTorch runs).
 
 ```{python}
 import numpy as np
@@ -340,31 +398,39 @@ when any bound is specified as a tuple of strings, e.g., `("red", "green", "blue
 `self._original_bounds` preserves the user-supplied bounds before any
 integer-encoding transformation.
 
-`process_factor_bounds()` converts string-level bounds to their integer
-equivalents so the optimizer works in a uniform numeric space:
+`process_factor_bounds()` validates the format of every bound (raising
+`ValueError` on invalid entries), normalizes integer-valued numeric bounds to
+Python `int`, and converts string-level bounds to their integer equivalents so
+the optimizer works in a uniform numeric space:
 
 ```python
 # before:  bounds = [("red", "green", "blue"), (-5.0, 5.0)]
-# after:   bounds = [(0, 2),                   (-5.0, 5.0)]
+# after:   bounds = [(0, 2),                   (-5, 5)]
 # factor_maps = {0: {0: "red", 1: "green", 2: "blue"}}
 ```
 
 ```{python}
+import numpy as np
 from spotoptim import SpotOptim
 from spotoptim.function import sphere
+from spotoptim.surrogate import Kriging
 
 # Numeric problem — factor_maps stays empty
 opt_num = SpotOptim(fun=sphere, bounds=[(-5, 5), (-5, 5)])
 assert opt_num._factor_maps == {}
 print("No factors: _factor_maps is empty.")
 
-# Categorical dimension
-import numpy as np
+# Categorical dimension — use factor-aware Kriging to avoid the compatibility
+# warning explained in Step 22
 def cat_fun(X):
     X = np.atleast_2d(X)
     return X[:, 1].astype(float) ** 2
 
-opt_cat = SpotOptim(fun=cat_fun, bounds=[("red", "green", "blue"), (-5.0, 5.0)])
+opt_cat = SpotOptim(
+    fun=cat_fun,
+    bounds=[("red", "green", "blue"), (-5.0, 5.0)],
+    surrogate=Kriging(metric_factorial="hamming"),
+)
 assert 0 in opt_cat._factor_maps
 assert opt_cat._factor_maps[0] == {0: "red", 1: "green", 2: "blue"}
 assert opt_cat.bounds[0] == (0, 2)
@@ -382,7 +448,7 @@ self.n_dim = len(self.bounds)
 
 After `process_factor_bounds()` has resolved all string-level dimensions,
 `n_dim` is calculated as the number of remaining bounds.
-For problems with dimension reduction (fixed bounds, see Step 15),
+For problems with dimension reduction (fixed bounds, see @sec-dim-reduction),
 `n_dim` will later reflect the reduced dimension count.
 
 ```{python}
@@ -397,25 +463,83 @@ print("n_dim check passed.")
 
 ---
 
-## Step 12 — Variable Type Detection (`detect_var_type`)
+## Step 12 — Cold-Start Design Size Warning (`n_initial < 2 * n_dim`)
+
+```python
+if self.n_initial < 2 * self.n_dim:
+    with warnings.catch_warnings():
+        warnings.simplefilter("always")
+        warnings.warn(
+            f"n_initial ({self.n_initial}) is below 2 * n_dim "
+            f"({2 * self.n_dim}) for a {self.n_dim}-dimensional problem. "
+            f"Cold-start designs this small may under-sample the search "
+            f"space; consider n_initial=max(10, 2 * n_dim) = "
+            f"{max(10, 2 * self.n_dim)}.",
+            UserWarning,
+            stacklevel=2,
+        )
+```
+
+Evaluated *before* dimension reduction, this check warns when the initial
+design size is smaller than `2 * n_dim`.
+A cold-start design that small tends to under-sample the search space and
+gives the surrogate too little signal to model dimension interactions.
+
+Because it wraps `warnings.warn(...)` in a nested `warnings.catch_warnings()`
+block with `warnings.simplefilter("always")`, the `UserWarning` surfaces even
+under the default `warnings_filter="ignore"`.
+It is guidance only: small-budget scripts continue to run without raising.
+
+```{python}
+import warnings
+from spotoptim import SpotOptim
+from spotoptim.function import sphere
+
+bounds_6d = [(-5, 5)] * 6
+
+# n_initial=10 < 2 * 6 = 12 -> emits UserWarning
+with warnings.catch_warnings(record=True) as caught:
+    warnings.simplefilter("always")
+    SpotOptim(fun=sphere, bounds=bounds_6d, max_iter=20, n_initial=10)
+
+user_warnings = [w for w in caught if issubclass(w.category, UserWarning)]
+assert len(user_warnings) == 1
+assert "2 * n_dim" in str(user_warnings[0].message)
+print(f"Caught warning: {user_warnings[0].message}")
+
+# n_initial=12 == 2 * 6 -> no warning
+with warnings.catch_warnings(record=True) as caught_ok:
+    warnings.simplefilter("always")
+    SpotOptim(fun=sphere, bounds=bounds_6d, max_iter=20, n_initial=12)
+
+assert not [w for w in caught_ok if issubclass(w.category, UserWarning)]
+print("Cold-start design size warning check passed.")
+```
+
+---
+
+## Step 13 — Variable Type Detection (`detect_var_type`)
 
 ```python
 if self.var_type is None:
     self.var_type = self.detect_var_type()
 ```
 
-`detect_var_type()` infers the variable type for each dimension from the bounds.
-For dimensions with purely numeric bounds it returns `"float"` — it does not
-auto-promote integer-looking bounds like `(0, 5)` to `"int"`.
-Factor dimensions created in Step 10 (string-tuple bounds) are already typed
-as `"factor"` and are left untouched.
+If `var_type` was not provided explicitly (or inferred from `fun`),
+`detect_var_type()` builds it by inspecting `self._factor_maps`:
+
+- Any dimension index present in `self._factor_maps` (populated in Step 10
+  from string-tuple bounds) is assigned `"factor"`.
+- Every other dimension is assigned `"float"` — `detect_var_type()` does not
+  auto-promote integer-looking bounds like `(0, 5)` to `"int"`.
 
 To use integer variables you must pass `var_type=["int", ...]` explicitly.
 
 ```{python}
+import numpy as np
 from spotoptim import SpotOptim
 from spotoptim.function import sphere
-import numpy as np
+from spotoptim.surrogate import Kriging
 
 # Numeric bounds always yield float
 opt_f = SpotOptim(fun=sphere, bounds=[(-5.0, 5.0), (-5.0, 5.0)])
@@ -437,7 +561,11 @@ def cat_fun(X):
     X = np.atleast_2d(X)
     return X[:, 1].astype(float) ** 2
 
-opt_cat = SpotOptim(fun=cat_fun, bounds=[("a", "b", "c"), (-5.0, 5.0)])
+opt_cat = SpotOptim(
+    fun=cat_fun,
+    bounds=[("a", "b", "c"), (-5.0, 5.0)],
+    surrogate=Kriging(metric_factorial="hamming"),
+)
 print(f"var_type (factor + float) : {opt_cat.var_type}")
 assert opt_cat.var_type[0] == "factor"
 assert opt_cat.var_type[1] == "float"
@@ -446,26 +574,33 @@ print("detect_var_type check passed.")
 
 ---
 
-## Step 13 — Bound Modification (`modify_bounds_based_on_var_type`)
+## Step 14 — Bound Modification (`modify_bounds_based_on_var_type`)
 
 ```python
 self.modify_bounds_based_on_var_type()
 ```
 
 `modify_bounds_based_on_var_type()` adjusts the bounds to be consistent with
-the declared variable types.
-For `"int"` and `"factor"` variables it ensures bounds are expressed as integers.
-For `"float"` variables it converts bounds to `float`.
+the declared variable types:
+
+- `"int"`: applies `np.ceil` to the lower bound and `np.floor` to the upper
+  bound, casting both to Python `int` (shrinking fractional endpoints to valid
+  interior integers).
+- `"factor"`: casts both endpoints to Python `int`.
+- `"float"`: casts both endpoints to Python `float`.
+- Any other `var_type` raises a `ValueError`.
+
 This makes downstream arithmetic type-safe and avoids mixed int/float arrays.
 
 ```{python}
 from spotoptim import SpotOptim
 from spotoptim.function import sphere
 
-opt = SpotOptim(fun=sphere, bounds=[(0, 5), (-3.0, 3.0)], var_type=["int", "float"])
+opt = SpotOptim(fun=sphere, bounds=[(0.5, 5.5), (-3, 3)], var_type=["int", "float"])
+print(f"Adjusted bounds  : {opt.bounds}")
 lower_types = [type(b[0]) for b in opt.bounds]
 print(f"Lower bound types: {lower_types}")
-# int dimension lower bound should be int, float dimension should be float
+assert opt.bounds == [(1, 5), (-3.0, 3.0)]
 assert isinstance(opt.bounds[0][0], int)
 assert isinstance(opt.bounds[1][0], float)
 print("modify_bounds_based_on_var_type check passed.")
@@ -473,7 +608,7 @@ print("modify_bounds_based_on_var_type check passed.")
 
 ---
 
-## Step 14 — Numpy Bound Arrays (`lower`, `upper`)
+## Step 15 — Numpy Bound Arrays (`lower`, `upper`)
 
 ```python
 self.lower = np.array([b[0] for b in self.bounds])
@@ -503,7 +638,7 @@ print("lower/upper arrays check passed.")
 
 ---
 
-## Step 15 — Default Variable Names
+## Step 16 — Default Variable Names
 
 ```python
 if self.var_name is None:
@@ -530,7 +665,7 @@ print("var_name check passed.")
 
 ---
 
-## Step 16 — Default Transformation Normalization (`handle_default_var_trans`)
+## Step 17 — Default Transformation Normalization (`handle_default_var_trans`)
 
 ```python
 self.handle_default_var_trans()
@@ -565,7 +700,7 @@ print("handle_default_var_trans check passed.")
 
 ---
 
-## Step 17 — Bound Snapshots and Transformation (`transform_bounds`)
+## Step 18 — Bound Snapshots and Transformation (`transform_bounds`)
 
 ```python
 self._original_lower = self.lower.copy()
@@ -590,6 +725,13 @@ For example, with `var_trans=["log10"]` and `bounds=[(1, 100)]`:
 `transform_bounds()` also handles reversed bounds that arise from monotone
 decreasing transforms such as `reciprocal`.
 
+For `"int"` dimensions with an active transform (e.g., `var_type=["int"]`,
+`var_trans=["log10"]`), `transform_bounds()` deliberately keeps `float`
+bounds in transformed space so the internal search remains continuous; rounding
+and clipping back to the declared natural bounds happen via
+`repair_natural_X()`. This prevents collapsing log-scaled integer ranges to
+just a handful of decade exponents.
+
 ```{python}
 import numpy as np
 from spotoptim import SpotOptim
@@ -609,27 +751,40 @@ assert np.isclose(opt._original_lower[0], 1.0)
 assert np.isclose(opt._original_upper[0], 100.0)
 assert np.isclose(opt.lower[0], np.log10(1))    # 0.0
 assert np.isclose(opt.upper[0], np.log10(100))  # 2.0
+
+# Transformed int dim keeps float bounds in internal space
+opt_int_log = SpotOptim(
+    fun=sphere,
+    bounds=[(10, 5000)],
+    var_type=["int"],
+    var_trans=["log10"],
+)
+assert isinstance(opt_int_log.bounds[0][0], float)
+assert isinstance(opt_int_log.bounds[0][1], float)
+print(f"int+log10 internal bounds: {opt_int_log.bounds}")
 print("transform_bounds check passed.")
 ```
 
 ---
 
-## Step 18 — Dimension Reduction (`setup_dimension_reduction`)
+## Step 19 — Dimension Reduction (`setup_dimension_reduction`) {#sec-dim-reduction}
 
 ```python
 self.setup_dimension_reduction()
 ```
 
-`setup_dimension_reduction()` identifies dimensions where `lower == upper`
-(fixed variables that carry no information for the optimizer).
+`setup_dimension_reduction()` identifies dimensions where
+`(self.upper - self.lower) == 0` in transformed space (fixed variables that
+carry no information for the optimizer).
 It stores a boolean mask `self.ident` where `True` marks fixed dimensions.
 
 Two sets of attributes coexist after this step:
 
-- `all_*` attributes (`all_lower`, `all_upper`, `all_var_name`, etc.) hold the
-  full-dimensional representation including fixed dimensions.
-- The main attributes (`self.lower`, `self.upper`, `self.bounds`, `self.n_dim`)
-  are reduced to the active (non-fixed) dimensions only.
+- `all_*` attributes — all five full-dimensional backups: `all_lower`,
+  `all_upper`, `all_var_type`, `all_var_name`, and `all_var_trans`.
+- The main attributes (`self.lower`, `self.upper`, `self.bounds`, `self.n_dim`,
+  `self.var_type`, `self.var_name`, `self.var_trans`), which are reduced to the
+  active (non-fixed) dimensions only when `self.red_dim` is `True`.
 
 The flag `self.red_dim` is `True` when at least one dimension was removed.
 
@@ -652,12 +807,15 @@ assert opt.red_dim == True             # numpy.bool_ — use == not `is`
 assert opt.ident[1] == True            # numpy.bool_ — use == not `is`
 assert opt.n_dim == 2                  # only 2 free dimensions
 assert len(opt.all_lower) == 3        # full-dim snapshot preserved
+assert len(opt.all_var_type) == 3
+assert len(opt.all_var_name) == 3
+assert len(opt.all_var_trans) == 3
 print("setup_dimension_reduction check passed.")
 ```
 
 ---
 
-## Step 19 — Starting Point Validation (`validate_x0`)
+## Step 20 — Starting Point Validation (`validate_x0`)
 
 ```python
 if self.x0 is not None:
@@ -666,16 +824,20 @@ if self.x0 is not None:
 
 When the user supplies `x0`, it is validated and transformed to internal scale
 before any optimization begins.
-`validate_x0()` performs the following checks:
+`validate_x0()` accepts either a 1-D array `(d,)` or a 2-D array `(k, d)` for
+multiple starting points (a 2-D array with shape `(1, d)` is raveled to 1-D
+`(d,)`), and performs the following checks:
 
 1. `x0` must be 1-D or 2-D (a scalar or 3-D array raises `ValueError`).
-2. The length of `x0` must match the full dimension count (before reduction).
-3. Each component must lie within its natural-space bounds.
-4. Fixed dimensions must exactly equal their fixed value.
+2. The length/width of `x0` must match the full dimension count (before reduction).
+3. Each component of a free dimension must lie within its natural-space bounds.
+4. Fixed dimensions must match their fixed value within `self.eps`
+   (`np.isclose(val, low, atol=self.eps)`).
 
-If all checks pass, `validate_x0()` applies `transform_X()` to convert `x0`
-to the same internal (transformed and reduced) representation used during
-optimization.
+If all checks pass, `validate_x0()` transforms each dimension via
+`self.transform_value()` using the full-dimensional `self.all_var_trans`
+(not `transform_X()`, because `self.var_trans` is already reduced at this
+point), and then reduces fixed columns via `self.to_red_dim()`.
 
 ```{python}
 import numpy as np
@@ -691,7 +853,15 @@ opt = SpotOptim(
 print(f"x0 (internal scale): {opt.x0}")
 # After reduction, x0 should only contain the 2 free dims
 assert opt.x0.shape == (2,)
-print("x0 = internal scale shape:", opt.x0.shape)
+print("x0 internal scale shape:", opt.x0.shape)
+
+# 2-D x0 with multiple starting points and a fixed dimension
+opt_multi = SpotOptim(
+    fun=sphere,
+    bounds=[(-5, 5), (5, 5), (-5, 5)],
+    x0=np.array([[1.0, 5.0, 3.0], [-2.0, 5.0, 4.0]]),
+)
+assert opt_multi.x0.shape == (2, 2)
 
 # x0 outside bounds must raise
 try:
@@ -704,7 +874,7 @@ print("validate_x0 check passed.")
 
 ---
 
-## Step 20 — Surrogate Initialization (`init_surrogate`)
+## Step 21 — Surrogate Initialization (`init_surrogate`)
 
 ```python
 self.init_surrogate()
@@ -715,22 +885,32 @@ objective function between evaluations.
 Three scenarios are handled:
 
 - `surrogate=None` (default): A `GaussianProcessRegressor` with a
-  `ConstantKernel * Matern(nu=2.5)` kernel, 100 optimizer restarts,
-  and `normalize_y=True` is created automatically.
+  `ConstantKernel(1.0, (1e-2, 1e12)) * Matern(length_scale=1.0, length_scale_bounds=(1e-4, 1e2), nu=2.5)`
+  kernel, **`n_restarts_optimizer=10`**, `normalize_y=True`, and
+  `random_state=self.seed` is created automatically. When
+  `acquisition_optimizer_kwargs` is not `None`, its optimizer is set to
+  `partial(gpr_minimize_wrapper, **self.config.acquisition_optimizer_kwargs)`.
 - `surrogate=[list]`: A multi-surrogate setup is configured.
-  Probability weights (`self._prob_surrogate`) and per-surrogate
-  `_max_surrogate_points_list` are computed.
+  Selection probability weights (`self._prob_surrogate`, normalized to sum to
+  1 or uniform when `prob_surrogate=None`) and per-surrogate
+  `self._max_surrogate_points_list` are computed, and the first surrogate is
+  activated.
 - `surrogate=<any object>`: The provided object is used as-is.
 
-After `init_surrogate()`, the following attributes are set:
+Attribute initialization by branch:
 
-- `self.surrogate` — the active surrogate model
-- `self._surrogates_list` — list or `None`
-- `self._prob_surrogate` — selection probabilities or `None`
-- `self._max_surrogate_points_list` — per-surrogate max point limits
-- `self._active_max_surrogate_points` — current active limit
+- `self.surrogate` — the active surrogate model (always set)
+- `self._surrogates_list` — list for multi-surrogate, `None` otherwise (always set)
+- `self._prob_surrogate` — normalized probabilities for multi-surrogate, `None`
+  otherwise (always set)
+- `self._max_surrogate_points_list` and `self._active_max_surrogate_points` —
+  set in the `None` and `list` branches; for a single custom surrogate object,
+  downstream `fit_surrogate()` falls back to `self.max_surrogate_points` via
+  `getattr`.
 
 ```{python}
+import numpy as np
+from sklearn.ensemble import RandomForestRegressor
 from sklearn.gaussian_process import GaussianProcessRegressor
 from spotoptim import SpotOptim
 from spotoptim.function import sphere
@@ -739,17 +919,97 @@ from spotoptim.function import sphere
 opt_default = SpotOptim(fun=sphere, bounds=[(-5, 5)])
 print(f"default surrogate type: {type(opt_default.surrogate).__name__}")
 assert isinstance(opt_default.surrogate, GaussianProcessRegressor)
+assert opt_default.surrogate.n_restarts_optimizer == 10
+assert opt_default.surrogate.normalize_y is True
+assert opt_default._surrogates_list is None
+assert opt_default._prob_surrogate is None
 
 # User-supplied surrogate
 custom_gp = GaussianProcessRegressor(n_restarts_optimizer=5)
 opt_custom = SpotOptim(fun=sphere, bounds=[(-5, 5)], surrogate=custom_gp)
 assert opt_custom.surrogate is custom_gp
+
+# Multi-surrogate list with unnormalized prob_surrogate
+opt_multi = SpotOptim(
+    fun=sphere,
+    bounds=[(-5, 5)],
+    surrogate=[GaussianProcessRegressor(), RandomForestRegressor(random_state=0)],
+    prob_surrogate=[7, 3],
+)
+assert len(opt_multi._surrogates_list) == 2
+assert np.allclose(opt_multi._prob_surrogate, [0.7, 0.3])
+print(f"multi-surrogate probs: {opt_multi._prob_surrogate}")
 print("init_surrogate check passed.")
 ```
 
 ---
 
-## Step 21 — Latin Hypercube Sampler (`lhs_sampler`)
+## Step 22 — Factor–Surrogate Compatibility Check (`_validate_factor_surrogate_compat`)
+
+```python
+self._validate_factor_surrogate_compat()
+```
+
+Called immediately after `init_surrogate()`, this check runs only when
+`self._factor_maps` is non-empty (i.e., at least one dimension has factor
+bounds).
+Using a nested `warnings.catch_warnings()` block with
+`warnings.simplefilter("always")`, it emits a `UserWarning` (visible even
+under `warnings_filter="ignore"`) in two situations:
+
+1. The active surrogate is not a `spotoptim.surrogate.Kriging` instance (e.g.,
+   the default sklearn `GaussianProcessRegressor`), because factor-blind
+   surrogates treat integer factor codes as ordinal numbers. It recommends
+   `Kriging(metric_factorial="hamming")`.
+2. The active surrogate is a `Kriging` configured with
+   `metric_factorial="canberra"`, which is order-dependent and singles out
+   level index `0`. It recommends `metric_factorial="hamming"`.
+
+```{python}
+import warnings
+import numpy as np
+from spotoptim import SpotOptim
+from spotoptim.surrogate import Kriging
+
+def cat_fun(X):
+    X = np.atleast_2d(X)
+    return X[:, 1].astype(float) ** 2
+
+cat_bounds = [("red", "green", "blue"), (-5.0, 5.0)]
+
+# (a) Default GPR on a factor bound triggers a UserWarning
+with warnings.catch_warnings(record=True) as w_gpr:
+    warnings.simplefilter("always")
+    SpotOptim(fun=cat_fun, bounds=cat_bounds)
+assert any(issubclass(w.category, UserWarning) for w in w_gpr)
+print(f"GPR warning: {w_gpr[0].message}")
+
+# (b) Kriging with metric_factorial="canberra" triggers a UserWarning
+with warnings.catch_warnings(record=True) as w_can:
+    warnings.simplefilter("always")
+    SpotOptim(
+        fun=cat_fun,
+        bounds=cat_bounds,
+        surrogate=Kriging(metric_factorial="canberra"),
+    )
+assert any(issubclass(w.category, UserWarning) for w in w_can)
+print(f"Canberra warning: {w_can[0].message}")
+
+# (c) Kriging with metric_factorial="hamming" emits no warning
+with warnings.catch_warnings(record=True) as w_ham:
+    warnings.simplefilter("always")
+    SpotOptim(
+        fun=cat_fun,
+        bounds=cat_bounds,
+        surrogate=Kriging(metric_factorial="hamming"),
+    )
+assert not [w for w in w_ham if issubclass(w.category, UserWarning)]
+print("Factor–surrogate compatibility check passed.")
+```
+
+---
+
+## Step 23 — Latin Hypercube Sampler (`lhs_sampler`)
 
 ```python
 self.lhs_sampler = LatinHypercube(d=self.n_dim, rng=self.seed)
@@ -767,10 +1027,10 @@ The sampler is called in `generate_initial_design()` via
 that are then scaled to `[lower, upper]`.
 
 ```{python}
+import numpy as np
 from scipy.stats.qmc import LatinHypercube
 from spotoptim import SpotOptim
 from spotoptim.function import sphere
-import numpy as np
 
 opt = SpotOptim(fun=sphere, bounds=[(-5, 5), (-5, 5)], seed=42)
 print(f"lhs_sampler type: {type(opt.lhs_sampler).__name__}")
@@ -785,7 +1045,7 @@ print("lhs_sampler reproducibility check passed.")
 
 ---
 
-## Step 22 — Window Size Default
+## Step 24 — Window Size Default
 
 ```python
 if self.window_size is None:
@@ -795,81 +1055,120 @@ if self.window_size is None:
         self.window_size = 100
 ```
 
-`window_size` controls how many of the most recent evaluated points are
-included in the surrogate's training window each iteration
-(used together with `selection_method`).
+`window_size` sets the rolling window length used to compute `success_rate`
+(`self._success_history[-self.window_size:]`).
+(Surrogate training-set subsampling is controlled separately by
+`max_surrogate_points` and `selection_method`.)
 
 If the user did not set `window_size` explicitly:
 
-- When `restart_after_n` is set, `window_size` mirrors it so that the
-  sliding window aligns with the restart cycle length.
-- Otherwise it falls back to `100`, large enough to include all points
-  in a typical short optimization run.
+- When `restart_after_n` is set (default `100`), `window_size` mirrors it so
+  that the rolling success-rate window aligns with the restart cycle length.
+- When `restart_after_n=None`, it falls back to `100`.
 
 ```{python}
 from spotoptim import SpotOptim
 from spotoptim.function import sphere
 
-# Without restart — defaults to 100
+# Default (restart_after_n=100) — window_size mirrors it
 opt1 = SpotOptim(fun=sphere, bounds=[(-5, 5)])
-print(f"window_size (no restart): {opt1.window_size}")
+print(f"window_size (default, restart_after_n=100): {opt1.window_size}")
 assert opt1.window_size == 100
 
-# With restart_after_n — matches it
+# Custom restart_after_n — matches it
 opt2 = SpotOptim(fun=sphere, bounds=[(-5, 5)], restart_after_n=40)
-print(f"window_size (restart=40): {opt2.window_size}")
+print(f"window_size (restart_after_n=40): {opt2.window_size}")
 assert opt2.window_size == 40
 
+# restart_after_n=None — falls back to 100
+opt3 = SpotOptim(fun=sphere, bounds=[(-5, 5)], restart_after_n=None)
+print(f"window_size (restart_after_n=None): {opt3.window_size}")
+assert opt3.window_size == 100
+
 # Explicit override
-opt3 = SpotOptim(fun=sphere, bounds=[(-5, 5)], window_size=25)
-print(f"window_size (explicit=25): {opt3.window_size}")
-assert opt3.window_size == 25
+opt4 = SpotOptim(fun=sphere, bounds=[(-5, 5)], window_size=25)
+print(f"window_size (explicit=25): {opt4.window_size}")
+assert opt4.window_size == 25
 print("window_size check passed.")
 ```
 
 ---
 
-## Step 23 — TensorBoard Setup
+## Step 25 — Online Visualization & Pluggable Loggers (`_loggers`, `_loggers_active`)
 
 ```python
-self._clean_tensorboard_logs()
-self._init_tensorboard_writer()
+self._loggers: List[Any] = list(loggers) if loggers is not None else []
+self._loggers_active: bool = False
 ```
 
-The final two calls set up optional TensorBoard logging.
+::: {.callout-note}
+Legacy TensorBoard setup (`tensorboard_log`, `_clean_tensorboard_logs()`,
+`_init_tensorboard_writer()`) is deprecated and will be removed in
+**spotoptim v4.0**. It is replaced by the pluggable `OptimizationLogger`
+ecosystem below, which requires no PyTorch, gRPC, or Protobuf dependencies.
+:::
 
-`_clean_tensorboard_logs()` deletes existing log files at `tensorboard_path`
-if `tensorboard_clean=True` was requested.
+The final step initializes the list of pluggable `OptimizationLogger` instances
+for online (live) and offline (post-hoc) visualization:
 
-`_init_tensorboard_writer()` creates a `SummaryWriter` if `tensorboard_log=True`,
-writing event files to `tensorboard_path`.
-When logging is disabled (the default), both methods are no-ops so there is
-no runtime cost.
+| Workflow | Online Logger | Background Server? | Extra Packages |
+| :--- | :--- | :--- | :--- |
+| Live auto-refreshing browser report | `HTMLReportLogger(refresh_every=..., auto_refresh_seconds=...)` | No (atomic `os.replace()` writes; auto-refresh stripped on `on_end()`) | None |
+| Live multi-run web dashboard | `TrackioLogger(project=..., name=...)` + `trackio show` | Local SQLite/Gradio UI | `spotoptim[trackio]` |
+| Headless SSH / HPC terminal | `JSONLLogger` + `ConsoleLogger` (`tail -f` / `jq`) | No | None |
+| Interactive notebook live plot | `NotebookPlotLogger` | No | `spotoptim[viz]`, IPython |
+
+Loggers are stored directly on the `SpotOptim` instance — outside
+`SpotOptimConfig` so configs remain picklable — exposed via the `opt.loggers`
+property, and activated (`_loggers_active = True`) when `optimize()` runs.
+After a run finishes, the saved artifacts feed directly into offline analysis
+tools such as `opt.export_report()`, `plot_jsonl_runs()`, and `trackio show`.
 
 ```{python}
-from spotoptim import SpotOptim
+import tempfile
+from pathlib import Path
+
+from spotoptim import ConsoleLogger, HTMLReportLogger, JSONLLogger, SpotOptim
 from spotoptim.function import sphere
 
-# Default: TensorBoard disabled — no writer created
-opt = SpotOptim(fun=sphere, bounds=[(-5, 5)], tensorboard_log=False)
-has_writer = hasattr(opt, "tb_writer") and opt.tb_writer is not None
-print(f"tb_writer active: {has_writer}  (expected False)")
-assert not has_writer
-print("TensorBoard no-op check passed.")
+# Default: no pluggable loggers attached
+opt_default = SpotOptim(fun=sphere, bounds=[(-5, 5)])
+assert opt_default.loggers == []
+assert opt_default._loggers_active is False
+
+# Attach the recommended online visualization stack
+with tempfile.TemporaryDirectory() as tmpdir:
+    root = Path(tmpdir)
+    loggers = [
+        HTMLReportLogger(
+            path=root / "live_report.html",
+            title="Live Sphere Run",
+            refresh_every=2,
+            auto_refresh_seconds=5,
+        ),
+        JSONLLogger(path=root / "events.jsonl", clean=True),
+        ConsoleLogger(mode="iteration", every=1),
+    ]
+    opt_online = SpotOptim(fun=sphere, bounds=[(-5, 5)], loggers=loggers)
+    assert len(opt_online.loggers) == 3
+    assert opt_online._loggers_active is False
+    assert not hasattr(opt_online.config, "loggers")
+    print(f"loggers: {[type(l).__name__ for l in opt_online.loggers]}")
+print("Online visualization & pluggable loggers check passed.")
 ```
 
 ---
 
 ## Complete Initialization Sequence Summary
 
-@tbl-init summarises every step performed by `__init__()` in order:
+@tbl-init summarizes every step performed by `__init__()` in order:
 
 | Step | Action | Key attributes set |
 |-----:|--------|-------------------|
 | 1 | `warnings.filterwarnings(warnings_filter)` | — |
 | 2 | Machine epsilon | `self.eps` |
 | 3 | `tolerance_x` default | `tolerance_x` |
-| 4 | Parameter inference from `fun` | `bounds`, `var_type`, `var_name`, `var_trans` |
+| 4 | Parameter inference from `fun` (require `bounds`) | `bounds`, `var_type`, `var_name`, `var_trans` |
 | 5 | Validate `max_iter`; default `acquisition_optimizer_kwargs` | — |
 | 6 | Create `SpotOptimConfig` | `self.config` |
 | 7 | Create `SpotOptimState` | `self.state` |
@@ -877,17 +1176,19 @@ print("TensorBoard no-op check passed.")
 | 9 | Seed RNG | `self.rng` |
 | 10 | Factor maps, original bounds, `process_factor_bounds()` | `self._factor_maps`, `self._original_bounds`, `self.bounds` |
 | 11 | Compute `n_dim` | `self.n_dim` |
-| 12 | `detect_var_type()` | `self.var_type` |
-| 13 | `modify_bounds_based_on_var_type()` | `self.bounds` |
-| 14 | Unpack bounds to arrays | `self.lower`, `self.upper` |
-| 15 | Default variable names | `self.var_name` |
-| 16 | `handle_default_var_trans()` | `self.var_trans` |
-| 17 | Snapshot bounds, `transform_bounds()` | `self._original_lower`, `self._original_upper`, `self.bounds` |
-| 18 | `setup_dimension_reduction()` | `self.ident`, `self.red_dim`, `all_*` attributes |
-| 19 | `validate_x0()` | `self.x0` (transformed, reduced) |
-| 20 | `init_surrogate()` | `self.surrogate`, `self._surrogates_list` |
-| 21 | Create `lhs_sampler` | `self.lhs_sampler` |
-| 22 | `window_size` default | `self.window_size` |
-| 23 | TensorBoard setup | `self.tb_writer` |
+| 12 | Cold-start design size warning (`n_initial < 2 * n_dim`) | — |
+| 13 | `detect_var_type()` | `self.var_type` |
+| 14 | `modify_bounds_based_on_var_type()` | `self.bounds` |
+| 15 | Unpack bounds to arrays | `self.lower`, `self.upper` |
+| 16 | Default variable names | `self.var_name` |
+| 17 | `handle_default_var_trans()` | `self.var_trans` |
+| 18 | Snapshot bounds, `transform_bounds()` | `self._original_lower`, `self._original_upper`, `self.bounds` |
+| 19 | `setup_dimension_reduction()` | `self.ident`, `self.red_dim`, `all_*` attributes |
+| 20 | `validate_x0()` | `self.x0` (transformed, reduced) |
+| 21 | `init_surrogate()` | `self.surrogate`, `self._surrogates_list`, `self._prob_surrogate` |
+| 22 | `_validate_factor_surrogate_compat()` | — |
+| 23 | Create `lhs_sampler` | `self.lhs_sampler` |
+| 24 | `window_size` default | `self.window_size` |
+| 25 | Online visualization & pluggable loggers setup (replaces legacy TensorBoard, removed in v4.0) | `self._loggers`, `self._loggers_active` |
 
 : Complete Initialization Sequence Summary {#tbl-init}

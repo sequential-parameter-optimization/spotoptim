@@ -1,6 +1,7 @@
 ---
 title: "Early Stopping with `max_restarts`"
 description: "Patience-based early-stopping rule for spotoptim. Terminate the outer restart loop after N consecutive restarts without improvement to best_y_, saving evaluation budget when the optimizer has stopped making progress."
+jupyter: spotoptim
 ---
 
 `SpotOptim` has two hard termination conditions — `max_iter` (evaluation

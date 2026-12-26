@@ -1,6 +1,7 @@
 ---
 title: "SpotOptim: Sequential Optimization"
 description: "Step-by-step walkthrough of execute_optimization_run() and every method it calls along the sequential path, with executable examples validated by pytest."
+jupyter: spotoptim
 ---
 
 This document traces every step executed by `SpotOptim.execute_optimization_run()` along

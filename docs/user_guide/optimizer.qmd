@@ -1,6 +1,7 @@
 ---
 title: "Acquisition Functions and Infill Strategies"
 description: "How spotoptim selects the next point to evaluate: acquisition functions, optimizers, and infill configuration."
+jupyter: spotoptim
 ---
 
 After fitting the surrogate model, spotoptim must decide where to

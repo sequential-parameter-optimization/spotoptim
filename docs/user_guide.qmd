@@ -1,6 +1,7 @@
 ---
 title: "User Guide"
 description: "Comprehensive guide to the spotoptim package: surrogate-model-based optimization of expensive black-box functions."
+jupyter: spotoptim
 ---
 
 spotoptim is a Python toolbox for Sequential Parameter Optimization (SPO).

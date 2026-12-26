@@ -1,6 +1,7 @@
 ---
 title: "Visualization"
 description: "Plotting optimization progress, surrogate surfaces, and contour plots."
+jupyter: spotoptim
 ---
 
 spotoptim provides plotting utilities for inspecting optimization runs.

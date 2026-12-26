@@ -1,6 +1,7 @@
 ---
 title: "Datasets and Data Loaders"
 description: "Ready-to-use datasets for PyTorch-based optimization workflows."
+jupyter: spotoptim
 ---
 
 The `data` subpackage provides PyTorch `Dataset` wrappers and data

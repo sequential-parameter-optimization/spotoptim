@@ -1,6 +1,7 @@
 ---
 title: "Factor Analysis"
 description: "Exploratory and confirmatory factor analysis for high-dimensional optimization data."
+jupyter: spotoptim
 ---
 
 The `factor_analyzer` subpackage provides tools for exploratory factor

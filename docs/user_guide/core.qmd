@@ -1,6 +1,7 @@
 ---
 title: "Core Infrastructure"
 description: "Data protocols, storage, and experiment control that underpin spotoptim."
+jupyter: spotoptim
 ---
 
 The `core` subpackage provides the foundational infrastructure that

@@ -1,6 +1,7 @@
 ---
 title: "Model Inspection"
 description: "Feature importance, permutation importance, and prediction diagnostics."
+jupyter: spotoptim
 ---
 
 The `inspection` subpackage helps you understand which variables matter

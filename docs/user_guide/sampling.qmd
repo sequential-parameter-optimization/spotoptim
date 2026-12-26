@@ -1,6 +1,7 @@
 ---
 title: "Sampling and Experimental Designs"
 description: "Space-filling designs for the initial evaluation phase: LHS, Sobol, grid, and more."
+jupyter: spotoptim
 ---
 
 Before fitting a surrogate, spotoptim evaluates the objective at an

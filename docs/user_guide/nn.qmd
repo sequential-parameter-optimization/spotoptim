@@ -1,6 +1,7 @@
 ---
 title: "Neural Network Models"
 description: "PyTorch MLP and LinearRegressor for building objective functions and surrogates."
+jupyter: spotoptim
 ---
 
 spotoptim provides two PyTorch neural network modules in `spotoptim.nn`:

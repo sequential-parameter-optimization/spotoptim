@@ -1,6 +1,7 @@
 ---
 title: "Surrogate Models"
 description: "Kriging, SimpleKriging, and MLPSurrogate: the models that approximate your objective function."
+jupyter: spotoptim
 ---
 
 A surrogate model is a cheap-to-evaluate approximation of the expensive

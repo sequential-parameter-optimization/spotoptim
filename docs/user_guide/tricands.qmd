@@ -1,6 +1,7 @@
 ---
 title: "Triangulation-Based Candidate Generation"
 description: "Generating candidate points via Delaunay triangulation for acquisition optimization."
+jupyter: spotoptim
 ---
 
 The `tricands` module generates candidate points for infill by

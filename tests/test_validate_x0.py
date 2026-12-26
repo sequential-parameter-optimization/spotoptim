@@ -235,6 +235,14 @@ class TestValidateX0DimensionReduction:
         result = opt.validate_x0(x0)
         assert result.shape == (2,)
 
+    def test_2d_multi_row_fixed_dim_removed(self):
+        """2-D multi-row x0 with a fixed dimension removes the fixed column."""
+        opt = make_opt([(-5, 5), (2, 2), (-5, 5)])
+        x0 = np.array([[1.0, 2.0, 3.0], [-2.0, 2.0, 4.0]])
+        result = opt.validate_x0(x0)
+        assert result.shape == (2, 2)
+        np.testing.assert_allclose(result, [[1.0, 3.0], [-2.0, 4.0]])
+
 
 # ---------------------------------------------------------------------------
 # 5. Verbose output
@@ -361,3 +369,14 @@ class TestValidateX0TransformWithDimReduction:
             var_trans=[None, None, "log10", None, "sqrt"],
         )
         np.testing.assert_allclose(opt.x0, [1.0, 1.0, 3.0], rtol=1e-6)
+
+    def test_2d_multi_row_transforms_with_fixed_dim(self):
+        """2-D multi-row x0 with transforms and a fixed dim transforms and reduces columns."""
+        opt = SpotOptim(
+            fun=sphere,
+            bounds=[(1, 100), (5, 5), (0, 10)],
+            x0=np.array([[1.0, 5.0, 9.0], [10.0, 5.0, 4.0]]),
+            var_trans=["log10", "id", "sqrt"],
+        )
+        assert opt.x0.shape == (2, 2)
+        np.testing.assert_allclose(opt.x0, [[0.0, 3.0], [1.0, 2.0]], rtol=1e-6)

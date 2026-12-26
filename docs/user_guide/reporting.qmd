@@ -1,6 +1,7 @@
 ---
 title: "Reporting and Analysis"
 description: "Extracting, formatting, and analyzing optimization results."
+jupyter: spotoptim
 ---
 
 After an optimization run, spotoptim provides utilities for printing

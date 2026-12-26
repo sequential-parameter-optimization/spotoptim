@@ -1,6 +1,7 @@
 ---
 title: "The SpotOptim Class"
 description: "Central orchestrator for surrogate-model-based optimization: constructor, optimize(), and result inspection."
+jupyter: spotoptim
 ---
 
 `SpotOptim` is the main entry point for all optimization in spotoptim.

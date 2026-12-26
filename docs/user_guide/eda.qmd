@@ -1,6 +1,7 @@
 ---
 title: "Exploratory Data Analysis"
 description: "Histograms, boxplots, and summary visualizations for optimization data."
+jupyter: spotoptim
 ---
 
 The `eda` subpackage provides quick visualization functions for

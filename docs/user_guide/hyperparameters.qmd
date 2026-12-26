@@ -1,6 +1,7 @@
 ---
 title: "Hyperparameter Definition"
 description: "The ParameterSet fluent API for defining search spaces with typed variables."
+jupyter: spotoptim
 ---
 
 When tuning hyperparameters of machine learning models, you need a

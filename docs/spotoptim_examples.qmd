@@ -1,6 +1,7 @@
 ---
 title: "SpotOptim: Living Examples"
 description: "Executable examples for the SpotOptim class, validated by pytest."
+jupyter: spotoptim
 ---
 
 This document contains fully executable code examples for the `SpotOptim` class.
